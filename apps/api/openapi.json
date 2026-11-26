@@ -4439,6 +4439,191 @@
         "tags": [
           "entries"
         ]
+      },
+      "put": {
+        "operationId": "EntriesController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "O id do lançamento.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntryEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O lançamento editado, na versão seguinte. As parcelas pagas e as canceladas ficam como estão; quando o total, o número de parcelas, o primeiro vencimento ou a conta mudam, as em aberto são refeitas com o que falta (o total menos as pagas e as canceladas), em centavos, com a diferença na primeira delas (regra 6.21).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_INPUT`: o id não é um UUID, a versão falta, ou o corpo não passa nas regras de `POST /v1/entries`, sem a entidade (em `fields`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: sem sessão, ou com a sessão encerrada, vencida pelo prazo máximo ou por inatividade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: o usuário não tem `operate` na entidade dona do lançamento (regra 6.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: o lançamento não existe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`VERSION_CONFLICT`: a `version` enviada não é a atual: o lançamento mudou desde a leitura (regra 6.20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`ENTRY_TYPE_IMMUTABLE`: o tipo enviado não é o atual. As recusas da categoria e da conta de `POST /v1/entries` (`INVALID_CATEGORY`, `CATEGORY_NATURE_MISMATCH`, `INACTIVE_CATEGORY`, `INVALID_ACCOUNT` e `INACTIVE_ACCOUNT`). `TOTAL_BELOW_KEPT`: o total é menor que a soma das parcelas pagas e das canceladas, que ficam. `INSTALLMENT_COUNT_BELOW_KEPT`: o número de parcelas não cabe as pagas e as canceladas, que mantêm o número delas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Edita um lançamento, com a versão lida.",
+        "tags": [
+          "entries"
+        ]
+      },
+      "delete": {
+        "operationId": "EntriesController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "O id do lançamento.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "O lançamento e as parcelas dele foram excluídos (regra 6.20)."
+          },
+          "400": {
+            "description": "`INVALID_INPUT`: o id não é um UUID (em `fields`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: sem sessão, ou com a sessão encerrada, vencida pelo prazo máximo ou por inatividade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: o usuário não tem `operate` na entidade dona do lançamento (regra 6.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: o lançamento não existe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`ENTRY_HAS_PAYMENTS`: o lançamento tem parcela paga; para excluí-lo, desfaça antes os pagamentos (regra 6.20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Exclui um lançamento sem parcela paga.",
+        "tags": [
+          "entries"
+        ]
       }
     },
     "/v1/entries/{id}/installments": {
@@ -4537,6 +4722,222 @@
           }
         ],
         "summary": "Lista as parcelas de um lançamento.",
+        "tags": [
+          "entries"
+        ]
+      }
+    },
+    "/v1/installments/{id}": {
+      "put": {
+        "operationId": "InstallmentsController_correct",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "O id da parcela.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentCorrection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A parcela corrigida. Só ela muda, e o total do lançamento passa a ser a soma das parcelas, com a versão seguinte (LLD, seção 4.6).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Installment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_INPUT`: o id não é um UUID, a versão falta, o valor não é uma string decimal maior que zero com até 2 casas, ou o vencimento não é `AAAA-MM-DD` (em `fields`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: sem sessão, ou com a sessão encerrada, vencida pelo prazo máximo ou por inatividade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: o usuário não tem `operate` na entidade dona do lançamento da parcela (regra 6.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: a parcela não existe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`VERSION_CONFLICT`: a `version` enviada não é a atual do lançamento da parcela: ele mudou desde a leitura (regra 6.20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`INSTALLMENT_ALREADY_SETTLED`: a parcela está paga; desfaça antes o pagamento. `INSTALLMENT_CANCELED`: a parcela está cancelada, e o cancelamento não volta (LLD, seção 4.6).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Corrige o valor ou o vencimento de uma parcela em aberto.",
+        "tags": [
+          "entries"
+        ]
+      }
+    },
+    "/v1/installments/{id}/cancellation": {
+      "post": {
+        "operationId": "InstallmentsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "O id da parcela.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentCancellation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A parcela cancelada, que não volta. Ela fica no lançamento e no total dele, e sai dos totais do mês e das escolhas de pagamento; o lançamento continua com as outras, na versão seguinte (LLD, seção 4.6).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Installment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_INPUT`: o id não é um UUID, ou a versão falta (em `fields`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: sem sessão, ou com a sessão encerrada, vencida pelo prazo máximo ou por inatividade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: o usuário não tem `operate` na entidade dona do lançamento da parcela (regra 6.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: a parcela não existe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`VERSION_CONFLICT`: a `version` enviada não é a atual do lançamento da parcela: ele mudou desde a leitura (regra 6.20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`INSTALLMENT_ALREADY_SETTLED`: a parcela está paga; desfaça antes o pagamento. `INSTALLMENT_CANCELED`: a parcela está cancelada, e o cancelamento não volta (LLD, seção 4.6).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cancela uma parcela em aberto.",
         "tags": [
           "entries"
         ]
@@ -4774,7 +5175,7 @@
             }
           },
           "422": {
-            "description": "`INVALID_INSTALLMENT`: a parcela não existe. `INSTALLMENT_ALREADY_SETTLED`: a parcela já está liquidada; para pagá-la de novo, desfaça antes o pagamento. `INVALID_ACCOUNT`: a conta do pagamento não existe ou é de outra entidade. `INACTIVE_ACCOUNT`: a conta do pagamento está desativada (regra 6.20). `INACTIVE_ENTITY`: a entidade dona está desativada (regra 6.2).",
+            "description": "`INVALID_INSTALLMENT`: a parcela não existe. `INSTALLMENT_ALREADY_SETTLED`: a parcela já está liquidada; para pagá-la de novo, desfaça antes o pagamento. `INSTALLMENT_CANCELED`: a parcela está cancelada (LLD, seção 4.6). `INVALID_ACCOUNT`: a conta do pagamento não existe ou é de outra entidade. `INACTIVE_ACCOUNT`: a conta do pagamento está desativada (regra 6.20). `INACTIVE_ENTITY`: a entidade dona está desativada (regra 6.2).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7263,9 +7664,10 @@
             "enum": [
               "expected",
               "overdue",
-              "settled"
+              "settled",
+              "canceled"
             ],
-            "description": "A situação, calculada (regra 6.6): liquidada (`settled`) quando a soma conciliada é o valor; vencida (`overdue`) quando não foi liquidada e o vencimento é anterior a hoje, no fuso da api; e prevista (`expected`) nos outros casos. A parcial e a cancelada entram com a importação e com o cancelamento."
+            "description": "A situação, calculada (regra 6.6): cancelada (`canceled`) quando a parcela foi cancelada; liquidada (`settled`) quando a soma conciliada é o valor; vencida (`overdue`) quando não foi liquidada e o vencimento é anterior a hoje, no fuso da api; e prevista (`expected`) nos outros casos. A parcial entra com a importação."
           }
         },
         "required": [
@@ -7489,6 +7891,84 @@
           "version"
         ]
       },
+      "EntryEdit": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "revenue",
+              "expense"
+            ],
+            "description": "Receita (`revenue`) ou despesa (`expense`) de uma pessoa física (LLD, seção 4.6)."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "O que foi, como o usuário o escreve. A api tira os espaços das pontas.",
+            "example": "Sofá da sala"
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A categoria, ativa e da natureza do tipo: de despesa na despesa, de receita na receita (LLD, seção 4.6)."
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "household"
+            ],
+            "description": "A finalidade, obrigatória na despesa e ausente na receita (GLOSSARY.md, Finalidade)."
+          },
+          "occurredOn": {
+            "type": "string",
+            "format": "date",
+            "description": "O dia do fato, `AAAA-MM-DD`, como a data da compra ou da venda.",
+            "example": "2026-11-24"
+          },
+          "totalAmount": {
+            "type": "string",
+            "description": "O total, a soma das parcelas, em string decimal com até 2 casas, sempre maior que zero: o tipo diz se entra ou sai (LLD, seção 4.1).",
+            "example": "5399.90"
+          },
+          "installmentCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "description": "Quantas parcelas mensais, de 1 (à vista) a 120. O total é dividido em centavos, com a diferença na primeira (regra 6.21).",
+            "example": 18
+          },
+          "firstDueDate": {
+            "type": "string",
+            "format": "date",
+            "description": "O vencimento da primeira parcela, ou o recebimento, na receita, `AAAA-MM-DD`. A parcela N vence N−1 meses depois, no mesmo dia, ou no último dia do mês que não tem esse dia (LLD, seção 4.6).",
+            "example": "2026-12-10"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A conta ativa da entidade dona em que as parcelas são pagas ou recebidas."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A versão lida (regra 6.20)."
+          }
+        },
+        "required": [
+          "type",
+          "description",
+          "categoryId",
+          "occurredOn",
+          "totalAmount",
+          "installmentCount",
+          "firstDueDate",
+          "accountId",
+          "version"
+        ]
+      },
       "Installment": {
         "type": "object",
         "properties": {
@@ -7527,9 +8007,10 @@
             "enum": [
               "expected",
               "overdue",
-              "settled"
+              "settled",
+              "canceled"
             ],
-            "description": "A situação, calculada (regra 6.6): liquidada (`settled`) quando a soma conciliada é o valor; vencida (`overdue`) quando não foi liquidada e o vencimento é anterior a hoje, no fuso da api; e prevista (`expected`) nos outros casos. A parcial e a cancelada entram com a importação e com o cancelamento."
+            "description": "A situação, calculada (regra 6.6): cancelada (`canceled`) quando a parcela foi cancelada; liquidada (`settled`) quando a soma conciliada é o valor; vencida (`overdue`) quando não foi liquidada e o vencimento é anterior a hoje, no fuso da api; e prevista (`expected`) nos outros casos. A parcial entra com a importação."
           }
         },
         "required": [
@@ -7573,6 +8054,45 @@
           "page",
           "pageSize",
           "items"
+        ]
+      },
+      "InstallmentCorrection": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A versão lida (regra 6.20)."
+          },
+          "amount": {
+            "type": "string",
+            "description": "O valor novo da parcela, em string decimal com até 2 casas, maior que zero. O total do lançamento passa a ser a soma das parcelas (LLD, seção 4.6).",
+            "example": "468.00"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "description": "O vencimento novo da parcela, ou o recebimento, na receita, `AAAA-MM-DD`.",
+            "example": "2026-11-10"
+          }
+        },
+        "required": [
+          "version",
+          "amount",
+          "dueDate"
+        ]
+      },
+      "InstallmentCancellation": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A versão lida (regra 6.20)."
+          }
+        },
+        "required": [
+          "version"
         ]
       },
       "NewPaidEntry": {
