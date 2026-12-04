@@ -347,7 +347,7 @@ export class CategoriesService {
 
   /**
    * O total do mês de cada categoria dos ids, em string decimal com 2 casas: a soma das parcelas que
-   * vencem no mês dos lançamentos dela e, na de primeiro nível, das subcategorias dela, todas, nas pessoas
+   * vencem no mês dos lançamentos dela, sem as canceladas, e, na de primeiro nível, das subcategorias dela, todas, nas pessoas
    * físicas em que o usuário tem permissão (LLD, seção 4.6). A categoria sem parcela no mês não aparece.
    */
   private async monthTotals(ids: readonly string[], month: CalendarMonth): Promise<ReadonlyMap<string, string>> {
@@ -357,7 +357,7 @@ export class CategoriesService {
       FROM category c
       JOIN category k ON k.id = c.id OR k.parent_id = c.id
       JOIN entry e ON e.category_id = k.id AND e.entity_id = ANY(${await currentVisibleEntityIds()}::uuid[])
-      JOIN installment i ON i.entry_id = e.id AND ${dueInMonth(sql`i.due_date`, month)}
+      JOIN installment i ON i.entry_id = e.id AND i.canceled_at IS NULL AND ${dueInMonth(sql`i.due_date`, month)}
       WHERE c.id = ANY(${[...ids]}::uuid[])
       GROUP BY c.id`;
     return new Map(rows.map((row) => [row.id, row.total.toFixed(2)]));

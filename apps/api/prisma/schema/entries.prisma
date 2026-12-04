@@ -89,6 +89,9 @@ enum EntryPurpose {
 /// CHECK escrito à mão na migração (entry_payer_check): o pagador é a dona; o de outra entidade entra com o
 /// reembolso pendente (regra 6.10).
 /// CHECK escrito à mão na migração (entry_total_amount_check): o total é maior que zero.
+/// Permissão escrita à mão na migração: o papel da api tem DELETE na `entry` e na `installment`, porque o
+/// lançamento sem pagamento é excluído, com as parcelas, e a edição exclui as parcelas em aberto que
+/// sobram (regra 6.20). O TRUNCATE continua negado.
 model Entry {
   /// uuidv7, gerado pelo banco.
   id           String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
@@ -125,9 +128,10 @@ model Entry {
 }
 
 /// Uma das frações em que um lançamento é dividido, com valor, vencimento e conta próprios (GLOSSARY.md,
-/// Parcela). A situação é calculada, e não guardada (regra 6.6): liquidada quando a soma conciliada é o
-/// valor, e prevista ou vencida, pelo vencimento, nos outros casos; a parcial entra com a importação, e a
-/// cancelada, com o cancelamento.
+/// Parcela). A situação é calculada, e não guardada (regra 6.6): cancelada quando tem o cancelamento,
+/// liquidada quando a soma conciliada é o valor, e prevista ou vencida, pelo vencimento, nos outros casos;
+/// a parcial entra com a importação. Depois do registro, cada parcela é corrigida ou cancelada sozinha, e a
+/// edição do lançamento refaz só as em aberto (LLD, seção 4.6).
 /// Chave estrangeira escrita à mão na migração (installment_account_id_fkey): account_id referencia
 /// account(id), com RESTRICT, sem relação no Prisma, porque a tabela account é do módulo Contas (LLD,
 /// seção 3).
@@ -138,8 +142,8 @@ model Entry {
 model Installment {
   /// uuidv7, gerado pelo banco.
   id               String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  /// O lançamento. RESTRICT: a parcela é cancelada, e não excluída, e a exclusão do lançamento entra com
-  /// a regra dela (regra 6.20).
+  /// O lançamento. RESTRICT: a parcela é cancelada, e não excluída sozinha; a exclusão do lançamento sem
+  /// pagamento exclui as parcelas antes dele, na mesma transação (regra 6.20).
   entryId          String            @map("entry_id") @db.Uuid
   entry            Entry             @relation(fields: [entryId], references: [id], onDelete: Restrict)
   /// A ordem, de 1 ao número de parcelas, com o vencimento um mês depois da anterior.
@@ -152,6 +156,9 @@ model Installment {
   accountId        String            @map("account_id") @db.Uuid
   /// De entrada (`inflow`) na receita, e de saída (`outflow`) na despesa.
   direction        MovementDirection
+  /// O instante do cancelamento, que não volta; nulo na parcela não cancelada. A cancelada continua no
+  /// lançamento e no total dele, e sai dos totais do mês e das escolhas de pagamento.
+  canceledAt       DateTime?         @map("canceled_at") @db.Timestamptz
   /// A soma das conciliações da parcela, que o módulo Conciliação pede ao Lançamentos para gravar a cada
   /// pagamento e a cada pagamento desfeito, porque o Lançamentos não lê a tabela dele (LLD, seção 3).
   /// Igual ao valor, a parcela está liquidada (regra 6.6).

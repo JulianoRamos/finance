@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { openTestCompany } from './support/entities';
+import { openTestEntry } from './support/entries';
 import { openTestUser, uniqueOrigin } from './support/users';
 
 // A confirmação abre pelo teclado, com o botão focado e o Enter: é o caminho de quem depende da volta
@@ -64,4 +65,28 @@ test('confirmar devolve o foco ao botão que a abriu, quando a ação termina', 
   await expect(confirmation).toHaveCount(0);
   await expect(detail).toContainText('Desativada');
   await expect(detail.getByRole('button', { name: 'Reativar entidade' })).toBeFocused();
+});
+
+test('fechar com o Esc um diálogo aberto pelo menu devolve o foco ao botão do menu', async ({ page, baseURL }) => {
+  await page.setExtraHTTPHeaders({ 'X-Forwarded-For': uniqueOrigin() });
+  // Larga o bastante para o detalhe mostrar a tabela das parcelas, com o menu de cada uma.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openTestEntry(page, baseURL ?? '');
+  const menu = page.getByRole('button', { name: 'Ações da parcela 1', exact: true });
+
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Corrigir valor ou vencimento' }).click();
+  const correction = page.getByRole('dialog', { name: 'Corrigir a parcela 1' });
+  await expect(correction).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(correction).toHaveCount(0);
+  await expect(menu).toBeFocused();
+
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Cancelar parcela' }).click();
+  const cancellation = page.getByRole('alertdialog', { name: /^Cancelar a parcela 1 de / });
+  await expect(cancellation).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cancellation).toHaveCount(0);
+  await expect(menu).toBeFocused();
 });

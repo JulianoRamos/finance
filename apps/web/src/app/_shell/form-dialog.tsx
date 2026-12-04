@@ -5,7 +5,7 @@ import { Dialog } from 'radix-ui';
 import { type ReactElement, type ReactNode, useRef } from 'react';
 
 import { GHOST_ICON_BUTTON, SECONDARY_BUTTON } from './buttons';
-import { returnFocus } from './confirm-dialog';
+import { focusOrigin, returnFocus } from './confirm-dialog';
 import { DIALOG_OVERLAY, DIALOG_SHEET, SHEET_HANDLE } from './dialog';
 import { Hint } from './hint';
 
@@ -45,7 +45,7 @@ export function FormDialog({
           {...(description === undefined && { 'aria-describedby': undefined })}
           onOpenAutoFocus={(event) => {
             if (!trigger) {
-              returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              returnFocusRef.current = focusOrigin();
             }
             // O foco vai para o primeiro campo, e não para o botão de fechar, que abriria a dica dele.
             const field = event.currentTarget instanceof HTMLElement && firstField(event.currentTarget);
