@@ -34,3 +34,10 @@ export const SECONDARY_ICON_BUTTON = `inline-flex size-10 md:size-9 flex-none cu
 
 /** O botão de ícone fantasma da barra superior, de 36px (design-system.md, seção 4.1). Quem usa dá o `display`. */
 export const TOP_BAR_ICON_BUTTON = `size-9 ${GHOST_ICON_BUTTON}`;
+
+/**
+ * O tamanho do botão "mais" (⋯) do menu de ações de uma linha: 28px na tabela e 44px de área de toque na
+ * lista estreita do celular (design-system.md, seções 4.2 e 4.4). O item da lista sem ações guarda o mesmo
+ * espaço.
+ */
+export const MORE_BUTTON_SIZE = { table: 'size-7', list: 'size-11' } as const;

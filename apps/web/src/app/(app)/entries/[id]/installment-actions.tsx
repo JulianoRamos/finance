@@ -6,7 +6,7 @@ import { DropdownMenu } from 'radix-ui';
 import { useActionState, useEffect, useState } from 'react';
 
 import { ControlField, DateField, describedBy, ErrorNotice, inputClass, SubmitButton } from '../../../_access/fields';
-import { GHOST_ICON_BUTTON } from '../../../_shell/buttons';
+import { GHOST_ICON_BUTTON, MORE_BUTTON_SIZE } from '../../../_shell/buttons';
 import { ConfirmDialog, useConfirmedCommand } from '../../../_shell/confirm-dialog';
 import { formatCalendarDate } from '../../../_shell/format';
 import { FormDialog, FormDialogCancel } from '../../../_shell/form-dialog';
@@ -213,10 +213,12 @@ function CorrectionForm({
 }
 
 /**
- * O menu de ações de uma parcela, na tabela das parcelas (design-system.md, seção 4.4): na em aberto, o
- * "Marcar como paga", que abre o diálogo do pagamento, o "Corrigir valor ou vencimento", que abre o da
- * correção, e o "Cancelar parcela", por último, com a confirmação; na liquidada, o "Ver o pagamento", que
- * abre a conta, e o "Desfazer pagamento", com a confirmação. A cancelada não tem ações.
+ * O menu de ações de uma parcela, na tabela das parcelas ou na lista estreita que a substitui no celular e
+ * no tablet (design-system.md, seção 4.4): na em aberto, o "Marcar como paga", que abre o diálogo do
+ * pagamento, o "Corrigir valor ou vencimento", que abre o da correção, e o "Cancelar parcela", por último,
+ * com a confirmação; na liquidada, o "Ver o pagamento", que abre a conta, e o "Desfazer pagamento", com a
+ * confirmação. A cancelada não tem ações: na lista, ela guarda o espaço do botão, para os valores ficarem
+ * alinhados. Na lista, a mensagem de erro fica abaixo das linhas do item, na largura toda dele.
  */
 export function InstallmentActions({
   entry,
@@ -225,6 +227,7 @@ export function InstallmentActions({
   payment,
   accounts,
   days,
+  variant,
 }: Readonly<{
   entry: MenuEntry;
   installment: MenuInstallment;
@@ -232,12 +235,15 @@ export function InstallmentActions({
   payment: MenuPayment | null;
   accounts: readonly PaymentAccount[];
   days: ShortcutDays;
+  variant: keyof typeof MORE_BUTTON_SIZE;
 }>) {
   const [paying, setPaying] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const undo = useConfirmedCommand(undoPaymentAction, { id: payment?.id ?? '' });
   const cancel = useConfirmedCommand(cancelInstallmentAction, { id: installment.id, version: entry.version });
-  if (installment.status === 'canceled') return null;
+  if (installment.status === 'canceled') {
+    return variant === 'list' ? <span aria-hidden="true" className={`${MORE_BUTTON_SIZE.list} flex-none`} /> : null;
+  }
   const { description, installmentCount } = entry;
   const label = `Ações da parcela ${String(installment.number)}`;
   const position = `Parcela ${numberText(installment.number, installmentCount)}`;
@@ -245,13 +251,20 @@ export function InstallmentActions({
 
   return (
     <>
-      {message && <ErrorNotice>{message}</ErrorNotice>}
+      {message &&
+        (variant === 'list' ? (
+          <div className="order-last basis-full">
+            <ErrorNotice>{message}</ErrorNotice>
+          </div>
+        ) : (
+          <ErrorNotice>{message}</ErrorNotice>
+        ))}
       <DropdownMenu.Root modal={false}>
         <Hint label={label} expanded={false} side="bottom">
           <DropdownMenu.Trigger
             aria-label={label}
             disabled={undo.pending || cancel.pending}
-            className={`inline-flex size-7 ${GHOST_ICON_BUTTON} aria-expanded:bg-surface-subtle`}
+            className={`inline-flex ${MORE_BUTTON_SIZE[variant]} ${GHOST_ICON_BUTTON} aria-expanded:bg-surface-subtle`}
           >
             <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
           </DropdownMenu.Trigger>
