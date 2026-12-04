@@ -51,7 +51,8 @@ function Status({ status, payment }: Readonly<{ status: InstallmentStatus; payme
 /**
  * As parcelas do lançamento: a tabela da parcela, do vencimento, da conta, do valor e da situação, de 10 em
  * 10, com a página no endereço. Abaixo de `container-table`, a tabela vira a lista estreita, com a parcela
- * e o valor na primeira linha e o vencimento, a conta e a situação na segunda (design-system.md, seção 4.4).
+ * e o valor na primeira linha e o vencimento, a conta e a situação na segunda, e o menu da parcela no fim
+ * do item (design-system.md, seção 4.4, "Tabela estreita").
  */
 function Installments({
   entry,
@@ -77,20 +78,39 @@ function Installments({
       </h3>
       <div className="@container">
         <ul aria-label={caption} className="flex flex-col @table:hidden">
-          {installments.items.map((installment) => (
-            <li key={installment.id} className="flex flex-col gap-1 border-t border-hairline py-2">
-              <span className="flex items-start justify-between gap-3">
-                <span className="text-ink tabular-nums">{numberText(installment.number, entry.installmentCount)}</span>
-                <MoneyValue amount={installment.amount} direction={direction} />
-              </span>
-              <span className="flex items-start justify-between gap-3 text-body-sm">
-                <span className="min-w-0 wrap-anywhere text-mute tabular-nums">
-                  {formatCalendarDate(installment.dueDate)} · {installment.accountName}
+          {installments.items.map((installment) => {
+            const payment = payments.get(installment.id);
+            return (
+              <li
+                key={installment.id}
+                className="flex flex-wrap items-center gap-x-1 gap-y-2 border-t border-hairline py-2"
+              >
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="text-ink tabular-nums">
+                      {numberText(installment.number, entry.installmentCount)}
+                    </span>
+                    <MoneyValue amount={installment.amount} direction={direction} />
+                  </span>
+                  <span className="flex items-start justify-between gap-3 text-body-sm">
+                    <span className="min-w-0 wrap-anywhere text-mute tabular-nums">
+                      {formatCalendarDate(installment.dueDate)} · {installment.accountName}
+                    </span>
+                    <Status status={installment.status} payment={payment} />
+                  </span>
                 </span>
-                <Status status={installment.status} payment={payments.get(installment.id)} />
-              </span>
-            </li>
-          ))}
+                <InstallmentActions
+                  entry={entry}
+                  installment={installment}
+                  direction={direction}
+                  payment={payment ?? null}
+                  accounts={ownAccounts}
+                  days={days}
+                  variant="list"
+                />
+              </li>
+            );
+          })}
         </ul>
         <table className="hidden w-full border-collapse @table:table">
           <caption className="sr-only">{caption}</caption>
@@ -142,6 +162,7 @@ function Installments({
                       payment={payment ?? null}
                       accounts={ownAccounts}
                       days={days}
+                      variant="table"
                     />
                   </td>
                 </tr>

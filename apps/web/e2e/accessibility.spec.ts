@@ -411,6 +411,19 @@ const SCREENS: readonly Screen[] = [
     },
   },
   {
+    name: 'o detalhe do lançamento no celular, com o menu da parcela aberto',
+    open: async (page, baseURL) => {
+      // Estreito o bastante para as parcelas virarem a lista, com o menu no fim de cada item.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const { entry } = await openTestEntry(page, baseURL);
+      await page
+        .getByRole('list', { name: `Parcelas do lançamento ${entry.description}` })
+        .getByRole('button', { name: 'Ações da parcela 1' })
+        .click();
+      await expect(page.getByRole('menuitem', { name: 'Marcar como paga' })).toBeVisible();
+    },
+  },
+  {
     name: 'a edição do lançamento com a prévia',
     open: async (page, baseURL) => {
       await openEntryWithMenu(page, baseURL, { paid: true });

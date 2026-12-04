@@ -17,12 +17,25 @@ export interface TestEntry {
   readonly category: TestEntity;
 }
 
+/** O que a despesa de teste pode mudar: o total, as parcelas, o dia da despesa e o primeiro vencimento. */
+export interface TestEntryOptions {
+  readonly totalAmount?: string;
+  readonly installmentCount?: number;
+  readonly occurredOn?: string;
+  readonly firstDueDate?: string;
+}
+
 /**
  * Entra com um usuário novo, com uma pessoa física dele como contexto financeiro, uma conta e uma categoria
- * de despesa nela, e uma despesa de R$ 1.000,00 em 3 parcelas, a primeira vencendo hoje, e abre o caminho
- * dado da tela Lançamentos, ou o detalhe da despesa.
+ * de despesa nela, e uma despesa, por padrão de R$ 1.000,00 em 3 parcelas, de hoje e com a primeira vencendo
+ * hoje, e abre o caminho dado da tela Lançamentos, ou o detalhe da despesa.
  */
-export async function openTestEntry(page: Page, baseURL: string, path?: string): Promise<TestEntry> {
+export async function openTestEntry(
+  page: Page,
+  baseURL: string,
+  path?: string,
+  options: TestEntryOptions = {},
+): Promise<TestEntry> {
   const user = await createTestUser();
   const person = await createTestIndividual(user);
   const account = await createTestAccount(user, person);
@@ -42,10 +55,10 @@ export async function openTestEntry(page: Page, baseURL: string, path?: string):
       description: uniqueName('Sofá Teste'),
       categoryId: category.id,
       purpose: 'household',
-      occurredOn: today,
-      totalAmount: '1000.00',
-      installmentCount: 3,
-      firstDueDate: today,
+      occurredOn: options.occurredOn ?? today,
+      totalAmount: options.totalAmount ?? '1000.00',
+      installmentCount: options.installmentCount ?? 3,
+      firstDueDate: options.firstDueDate ?? today,
       accountId: account.id,
     },
     'do lançamento de teste',
