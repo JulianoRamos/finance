@@ -45,25 +45,68 @@ export function planInstallments(total: Decimal, count: number, firstDueDate: Da
   }));
 }
 
+/** Uma parcela que fica como está na edição do lançamento, a paga ou a cancelada: o número e o valor. */
+export interface KeptInstallment {
+  readonly number: number;
+  readonly amount: Decimal;
+}
+
+/** A recusa da edição do lançamento quando as parcelas que ficam não cabem no total ou no número pedido. */
+export type ReplanRefusal = 'TOTAL_BELOW_KEPT' | 'INSTALLMENT_COUNT_BELOW_KEPT';
+
 /**
- * A situação da parcela, calculada na leitura (regra 6.6). A parcial entra com a importação, e a cancelada,
- * com o cancelamento.
+ * As parcelas em aberto refeitas na edição do lançamento (LLD, seção 4.6): as que ficam mantêm o número
+ * delas, e as em aberto ocupam os números livres de 1 a `count`, cada uma com o vencimento do número a
+ * partir do primeiro, e o que falta (o total menos as que ficam) dividido em centavos, com a diferença na
+ * primeira delas (regra 6.21). Recusa o total menor que as que ficam, e o número que não as cabe, que não
+ * deixa nenhuma em aberto para o que falta, ou que deixa mais em aberto que os centavos dele.
  */
-export const InstallmentStatus = { expected: 'expected', overdue: 'overdue', settled: 'settled' } as const;
+export function replanOpenInstallments(
+  total: Decimal,
+  count: number,
+  firstDueDate: Date,
+  kept: readonly KeptInstallment[],
+): { readonly planned: PlannedInstallment[] } | { readonly refusal: ReplanRefusal } {
+  const remaining = kept.reduce((sum, installment) => sum.minus(installment.amount), total);
+  if (remaining.isNegative()) return { refusal: 'TOTAL_BELOW_KEPT' };
+  if (kept.some((installment) => installment.number > count)) return { refusal: 'INSTALLMENT_COUNT_BELOW_KEPT' };
+  const used = new Set(kept.map((installment) => installment.number));
+  const free = Array.from({ length: count }, (_, index) => index + 1).filter((number) => !used.has(number));
+  if (free.length === 0) return remaining.isZero() ? { planned: [] } : { refusal: 'INSTALLMENT_COUNT_BELOW_KEPT' };
+  if (remaining.times(100).lessThan(free.length)) return { refusal: 'INSTALLMENT_COUNT_BELOW_KEPT' };
+  const amounts = splitAmount(remaining, free.length);
+  return {
+    planned: free.map((number, index) => ({
+      number,
+      amount: amounts[index] ?? new Decimal(0),
+      dueDate: dueDateOf(firstDueDate, number),
+    })),
+  };
+}
+
+/** A situação da parcela, calculada na leitura (regra 6.6). A parcial entra com a importação. */
+export const InstallmentStatus = {
+  expected: 'expected',
+  overdue: 'overdue',
+  settled: 'settled',
+  canceled: 'canceled',
+} as const;
 export type InstallmentStatus = (typeof InstallmentStatus)[keyof typeof InstallmentStatus];
 
-/** O que a situação lê da parcela: o valor, a soma conciliada e o vencimento. */
+/** O que a situação lê da parcela: o valor, a soma conciliada, o vencimento e o cancelamento. */
 interface InstallmentState {
   readonly amount: Decimal;
   readonly reconciledAmount: Decimal;
   readonly dueDate: Date;
+  readonly canceledAt: Date | null;
 }
 
 /**
- * Liquidada quando a soma conciliada é o valor; em aberto, vencida quando o vencimento é anterior a hoje,
- * e prevista a partir de hoje (regra 6.6).
+ * Cancelada quando tem o cancelamento, antes de tudo; liquidada quando a soma conciliada é o valor; em
+ * aberto, vencida quando o vencimento é anterior a hoje, e prevista a partir de hoje (regra 6.6).
  */
 export function installmentStatus(installment: InstallmentState, today: Date): InstallmentStatus {
+  if (installment.canceledAt) return 'canceled';
   if (installment.reconciledAmount.equals(installment.amount)) return 'settled';
   return installment.dueDate < today ? 'overdue' : 'expected';
 }

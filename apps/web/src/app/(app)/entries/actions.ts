@@ -3,7 +3,15 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
-import { createEntry, listEntries } from '@/api/entries';
+import {
+  cancelInstallment,
+  correctInstallment,
+  createEntry,
+  deleteEntry,
+  listEntries,
+  type NewEntry,
+  updateEntry,
+} from '@/api/entries';
 import { createPaidEntry, payInstallment, undoInstallmentPayment } from '@/api/installment-payments';
 import { currentFinancialContext } from '@/api/financial-context';
 
@@ -75,6 +83,8 @@ const FIELD_OF_CODE: Readonly<Record<string, string>> = {
   INACTIVE_ACCOUNT: 'accountId',
   INVALID_PAYMENT_ACCOUNT: 'paymentAccountId',
   INACTIVE_PAYMENT_ACCOUNT: 'paymentAccountId',
+  TOTAL_BELOW_KEPT: 'totalAmount',
+  INSTALLMENT_COUNT_BELOW_KEPT: 'installmentCount',
 };
 
 /** Uma página da lista do mês, pedida pela Coluna, já como a tela a mostra. */
@@ -107,11 +117,10 @@ function valuesOf(form: FormData): EntryFormValues {
 }
 
 /**
- * Registra o lançamento do formulário e abre o detalhe dele, com a lista lida de novo, ou devolve a
- * recusa: as escolhas e o valor digitado a web confere antes, e o resto a api.
+ * O lançamento do formulário como a api o recebe, sem a entidade, ou a recusa dos campos que a web
+ * confere antes: as escolhas e o valor digitado.
  */
-export async function createEntryAction(_previous: EntryFormState, form: FormData): Promise<EntryFormState> {
-  const values = valuesOf(form);
+function entryOf(values: EntryFormValues): { entry: Omit<NewEntry, 'entityId'> } | { refused: EntryFormState } {
   const totalAmount = parseMoneyInput(values.totalAmount);
   const count = values.installments ? Number(values.installmentCount) : 1;
   const fields: Record<string, string> = {};
@@ -124,20 +133,32 @@ export async function createEntryAction(_previous: EntryFormState, form: FormDat
   if (!Number.isInteger(count))
     fields.installmentCount = `Informe o número de parcelas, de 1 a ${String(MAX_INSTALLMENTS)}.`;
   if (Object.keys(fields).length > 0 || totalAmount === null) {
-    return { values, message: null, conflict: false, fields };
+    return { refused: { values, message: null, conflict: false, fields } };
   }
-  const entry = {
-    entityId: values.entityId,
-    type: values.type,
-    description: values.description,
-    categoryId: values.categoryId,
-    ...(values.type === 'expense' && values.purpose !== null && { purpose: values.purpose }),
-    occurredOn: values.occurredOn,
-    totalAmount,
-    installmentCount: count,
-    firstDueDate: values.firstDueDate,
-    accountId: values.accountId,
+  return {
+    entry: {
+      type: values.type,
+      description: values.description,
+      categoryId: values.categoryId,
+      ...(values.type === 'expense' && values.purpose !== null && { purpose: values.purpose }),
+      occurredOn: values.occurredOn,
+      totalAmount,
+      installmentCount: count,
+      firstDueDate: values.firstDueDate,
+      accountId: values.accountId,
+    },
   };
+}
+
+/**
+ * Registra o lançamento do formulário e abre o detalhe dele, com a lista lida de novo, ou devolve a
+ * recusa: as escolhas e o valor digitado a web confere antes, e o resto a api.
+ */
+export async function createEntryAction(_previous: EntryFormState, form: FormData): Promise<EntryFormState> {
+  const values = valuesOf(form);
+  const checked = entryOf(values);
+  if ('refused' in checked) return checked.refused;
+  const entry = { entityId: values.entityId, ...checked.entry };
   const result = values.paid
     ? await createPaidEntry({ ...entry, paymentAccountId: values.paymentAccountId, paymentDate: values.paymentDate })
     : await createEntry(entry);
@@ -148,6 +169,84 @@ export async function createEntryAction(_previous: EntryFormState, form: FormDat
     redirect(`/entries/${result.data.id}`);
   }
   return refusedFormState(result, values, SHOWN_FIELDS, FIELD_OF_CODE);
+}
+
+/**
+ * Grava a edição do lançamento do formulário, com a versão lida, e abre o detalhe dele, com a lista lida
+ * de novo, ou devolve a recusa. A entidade não muda: ela vai no formulário só para a conferência dos
+ * campos.
+ */
+export async function updateEntryAction(_previous: EntryFormState, form: FormData): Promise<EntryFormState> {
+  const values = valuesOf(form);
+  const id = formText(form, 'id');
+  const checked = entryOf(values);
+  if ('refused' in checked) return checked.refused;
+  const result = await updateEntry(id, { ...checked.entry, version: Number(formText(form, 'version')) });
+  if (result.ok) {
+    revalidatePath('/entries', 'layout');
+    redirect(`/entries/${id}`);
+  }
+  // À vista, o número de parcelas não aparece: a recusa dele vai para o aviso.
+  const shown = values.installments
+    ? SHOWN_FIELDS
+    : new Set([...SHOWN_FIELDS].filter((field) => field !== 'installmentCount'));
+  return refusedFormState(result, values, shown, FIELD_OF_CODE);
+}
+
+/**
+ * Exclui o lançamento dado e volta à lista, lida de novo; a recusa, como a do lançamento com parcela paga,
+ * volta à tela.
+ */
+export async function deleteEntryAction(_previous: CommandMessage, { id }: { id: string }): Promise<CommandMessage> {
+  const result = await deleteEntry(id);
+  if (!result.ok && result.code === 'UNAUTHENTICATED') redirect('/login');
+  revalidatePath('/entries', 'layout');
+  if (result.ok) redirect('/entries');
+  return { message: result.message };
+}
+
+/** O que foi enviado no diálogo de corrigir uma parcela, que volta aos campos depois de uma recusa. */
+export interface CorrectionFormValues {
+  readonly amount: string;
+  readonly dueDate: string;
+}
+
+/** O que o diálogo de corrigir uma parcela mostra depois de um envio, recusado ou aceito. */
+export type CorrectionFormState = SavableFormState<CorrectionFormValues>;
+
+/** Os campos que o diálogo da correção mostra com o erro ao lado. */
+const CORRECTION_FIELDS: ReadonlySet<string> = new Set(['amount', 'dueDate']);
+
+/**
+ * Corrige o valor e o vencimento da parcela do diálogo, com a versão lida do lançamento, e lê de novo o
+ * detalhe e a lista; a recusa volta ao diálogo.
+ */
+export async function correctInstallmentAction(
+  _previous: CorrectionFormState,
+  form: FormData,
+): Promise<CorrectionFormState> {
+  const values = { amount: formText(form, 'amount'), dueDate: formText(form, 'dueDate') };
+  const amount = parseMoneyInput(values.amount);
+  if (amount === null) return fieldRefusal(values, 'amount', 'Informe o valor da parcela, como 1.234,56.');
+  const result = await correctInstallment(formText(form, 'installmentId'), {
+    version: Number(formText(form, 'version')),
+    amount,
+    dueDate: values.dueDate,
+  });
+  if (!result.ok) return { ...refusedFormState(result, values, CORRECTION_FIELDS, {}), saved: false };
+  revalidatePath('/entries', 'layout');
+  return SAVED_FORM_STATE;
+}
+
+/** Cancela a parcela dada, com a versão lida do lançamento, e lê de novo o detalhe e a lista; a recusa volta à tela. */
+export async function cancelInstallmentAction(
+  _previous: CommandMessage,
+  { id, version }: { id: string; version: number },
+): Promise<CommandMessage> {
+  const result = await cancelInstallment(id, version);
+  if (!result.ok && result.code === 'UNAUTHENTICATED') redirect('/login');
+  revalidatePath('/entries', 'layout');
+  return { message: result.ok ? null : result.message };
 }
 
 /** O que foi enviado no diálogo de pagar uma parcela, que volta aos campos depois de uma recusa. */

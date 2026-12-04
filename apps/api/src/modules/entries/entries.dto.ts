@@ -1,5 +1,5 @@
 import { applyDecorators } from '@nestjs/common';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsUUID, Max, Min, ValidateBy, ValidateIf } from 'class-validator';
 
 import {
@@ -36,7 +36,7 @@ const ENTRY_TYPE_DESCRIPTION = 'Receita (`revenue`) ou despesa (`expense`) de um
 const PURPOSE_DESCRIPTION =
   'Para que serve a despesa: pessoal (`personal`), de um dos membros, ou familiar (`household`), da casa (GLOSSARY.md, Finalidade). Nula na receita.';
 const STATUS_DESCRIPTION =
-  'A situação, calculada (regra 6.6): liquidada (`settled`) quando a soma conciliada é o valor; vencida (`overdue`) quando não foi liquidada e o vencimento é anterior a hoje, no fuso da api; e prevista (`expected`) nos outros casos. A parcial e a cancelada entram com a importação e com o cancelamento.';
+  'A situação, calculada (regra 6.6): cancelada (`canceled`) quando a parcela foi cancelada; liquidada (`settled`) quando a soma conciliada é o valor; vencida (`overdue`) quando não foi liquidada e o vencimento é anterior a hoje, no fuso da api; e prevista (`expected`) nos outros casos. A parcial entra com a importação.';
 const OCCURRED_ON_DESCRIPTION = 'O dia do fato, `AAAA-MM-DD`, como a data da compra ou da venda.';
 const DESCRIPTION_EXAMPLE = 'Sofá da sala';
 const ENTITY_NAME_EXAMPLE = 'Ana Lima';
@@ -449,6 +449,11 @@ export class NewEntry {
   accountId!: string;
 }
 
+export class EntryEdit extends OmitType(NewEntry, ['entityId'] as const) {
+  @VersionRead()
+  version!: number;
+}
+
 export class Entry {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -531,5 +536,38 @@ export class InstallmentPage extends PageInfo {
 export class EntryId {
   @ApiProperty({ format: 'uuid', description: 'O id do lançamento.' })
   @IsUUID('all', { message: 'O id do lançamento não é válido.' })
+  id!: string;
+}
+
+export class InstallmentCorrection {
+  @VersionRead()
+  version!: number;
+
+  @ApiProperty({
+    description:
+      'O valor novo da parcela, em string decimal com até 2 casas, maior que zero. O total do lançamento passa a ser a soma das parcelas (LLD, seção 4.6).',
+    example: '468.00',
+  })
+  @IsDecimalText(TOTAL_AMOUNT_RANGE, { message: 'Informe um valor maior que zero, com até 2 casas depois da vírgula.' })
+  amount!: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'date',
+    description: 'O vencimento novo da parcela, ou o recebimento, na receita, `AAAA-MM-DD`.',
+    example: '2026-11-10',
+  })
+  @IsCalendarDate({ message: 'Informe o vencimento.' })
+  dueDate!: string;
+}
+
+export class InstallmentCancellation {
+  @VersionRead()
+  version!: number;
+}
+
+export class InstallmentId {
+  @ApiProperty({ format: 'uuid', description: 'O id da parcela.' })
+  @IsUUID('all', { message: 'O id da parcela não é válido.' })
   id!: string;
 }

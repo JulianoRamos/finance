@@ -104,7 +104,7 @@ export class ReconciliationController {
   })
   @ApiUnprocessableEntityResponse({
     type: ApiError,
-    description: `\`INVALID_INSTALLMENT\`: a parcela não existe. \`INSTALLMENT_ALREADY_SETTLED\`: a parcela já está liquidada; para pagá-la de novo, desfaça antes o pagamento. ${PAYMENT_ACCOUNT_REFUSALS}`,
+    description: `\`INVALID_INSTALLMENT\`: a parcela não existe. \`INSTALLMENT_ALREADY_SETTLED\`: a parcela já está liquidada; para pagá-la de novo, desfaça antes o pagamento. \`INSTALLMENT_CANCELED\`: a parcela está cancelada (LLD, seção 4.6). ${PAYMENT_ACCOUNT_REFUSALS}`,
   })
   payInstallment(@Body() body: NewInstallmentPayment): Promise<InstallmentPayment> {
     return this.reconciliation.payInstallment(body);

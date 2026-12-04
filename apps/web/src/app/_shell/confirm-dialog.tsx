@@ -18,6 +18,7 @@ export function ConfirmDialog({
   title,
   description,
   children,
+  cancelLabel = 'Cancelar',
   confirmLabel,
   onConfirm,
 }: Readonly<{
@@ -28,8 +29,11 @@ export function ConfirmDialog({
   description: string;
   /** O que mais a confirmação precisa dizer, abaixo da descrição. */
   children?: ReactNode;
-  confirmLabel: string;
-  onConfirm: () => void;
+  /** O botão que fecha sem a ação: "Voltar" quando a ação também é um cancelamento, como o de uma parcela. */
+  cancelLabel?: string;
+  /** O botão da ação; sem ele, a confirmação só explica por que a ação não cabe, e fecha. */
+  confirmLabel?: string;
+  onConfirm?: () => void;
 }>) {
   // As telas abrem a confirmação pelo estado, sem o gatilho do Radix, que é quem guardaria a quem
   // devolver o foco: o diálogo guarda o elemento focado ao abrir, antes de o Radix mover o foco.
@@ -41,7 +45,7 @@ export function ConfirmDialog({
         <AlertDialog.Content
           className={`${DIALOG_SHEET} flex flex-col gap-4`}
           onOpenAutoFocus={() => {
-            returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            returnFocusRef.current = focusOrigin();
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -56,15 +60,29 @@ export function ConfirmDialog({
           <AlertDialog.Description className="text-body-md text-body">{description}</AlertDialog.Description>
           {children}
           <div className="flex flex-col-reverse gap-2 md:flex-row md:flex-wrap md:justify-end md:gap-3">
-            <AlertDialog.Cancel className={SECONDARY_BUTTON}>Cancelar</AlertDialog.Cancel>
-            <AlertDialog.Action className={DESTRUCTIVE_BUTTON} onClick={onConfirm}>
-              {confirmLabel}
-            </AlertDialog.Action>
+            <AlertDialog.Cancel className={SECONDARY_BUTTON}>{cancelLabel}</AlertDialog.Cancel>
+            {confirmLabel && (
+              <AlertDialog.Action className={DESTRUCTIVE_BUTTON} onClick={onConfirm}>
+                {confirmLabel}
+              </AlertDialog.Action>
+            )}
           </div>
         </AlertDialog.Content>
       </AlertDialog.Portal>
     </AlertDialog.Root>
   );
+}
+
+/**
+ * O elemento a que o diálogo devolve o foco, guardado ao abrir: o focado, ou, quando ele é um item de
+ * menu, o botão do menu. O item some com o menu fechado, e o foco cairia no corpo da página.
+ */
+export function focusOrigin(): HTMLElement | null {
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const menu = focused?.closest('[role="menu"]');
+  if (!menu?.id) return focused;
+  const trigger = document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`);
+  return trigger instanceof HTMLElement ? trigger : focused;
 }
 
 /**

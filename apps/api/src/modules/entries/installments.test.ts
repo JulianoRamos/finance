@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { Decimal, formatCalendarDate, parseCalendarDate } from '../../common/index.js';
-import { installmentStatus, planInstallments, splitAmount } from './installments.js';
+import { installmentStatus, planInstallments, replanOpenInstallments, splitAmount } from './installments.js';
 
 /** Os valores como texto com 2 casas, como a rota os devolve. */
 function texts(amounts: readonly Decimal[]): string[] {
@@ -49,9 +49,74 @@ describe('planInstallments', () => {
   });
 });
 
-/** Uma parcela de R$ 100,00 com o vencimento e a soma conciliada dados. */
+/** As parcelas refeitas como `número valor vencimento`, para comparar de uma vez. */
+function replanned(...args: Parameters<typeof replanOpenInstallments>): string[] | string {
+  const result = replanOpenInstallments(...args);
+  if ('refusal' in result) return result.refusal;
+  return result.planned.map(
+    (planned) => `${String(planned.number)} ${planned.amount.toFixed(2)} ${formatCalendarDate(planned.dueDate)}`,
+  );
+}
+
+/** Uma parcela que fica na edição (paga ou cancelada), com o número e o valor dados. */
+function kept(number: number, amount: string) {
+  return { number, amount: new Decimal(amount) };
+}
+
+describe('replanOpenInstallments', () => {
+  it('divide o que falta entre os números livres, com a diferença na primeira e o vencimento de cada número', () => {
+    expect(replanned(new Decimal('400.01'), 4, day('2026-11-10'), [kept(1, '100.00')])).toEqual([
+      '2 100.01 2026-12-10',
+      '3 100.00 2027-01-10',
+      '4 100.00 2027-02-10',
+    ]);
+    expect(replanned(new Decimal('350.00'), 4, day('2026-11-10'), [kept(2, '100.00')])).toEqual([
+      '1 83.34 2026-11-10',
+      '3 83.33 2027-01-10',
+      '4 83.33 2027-02-10',
+    ]);
+  });
+
+  it('sem parcela que fica, é o plano de um lançamento novo', () => {
+    expect(replanned(new Decimal('100.00'), 3, day('2026-01-31'), [])).toEqual([
+      '1 33.34 2026-01-31',
+      '2 33.33 2026-02-28',
+      '3 33.33 2026-03-31',
+    ]);
+  });
+
+  it('com as que ficam somando o total em todos os números, não refaz nenhuma', () => {
+    expect(replanned(new Decimal('200.00'), 2, day('2026-11-10'), [kept(1, '100.00'), kept(2, '100.00')])).toEqual([]);
+  });
+
+  it('recusa o total menor que a soma das que ficam', () => {
+    expect(replanned(new Decimal('99.99'), 3, day('2026-11-10'), [kept(1, '100.00')])).toBe('TOTAL_BELOW_KEPT');
+  });
+
+  it('recusa o número de parcelas que não cabe as que ficam e o que falta', () => {
+    // Menor que o maior número das que ficam.
+    expect(replanned(new Decimal('300.00'), 2, day('2026-11-10'), [kept(3, '100.00')])).toBe(
+      'INSTALLMENT_COUNT_BELOW_KEPT',
+    );
+    // Sem nenhuma em aberto para o que falta.
+    expect(replanned(new Decimal('300.00'), 1, day('2026-11-10'), [kept(1, '100.00')])).toBe(
+      'INSTALLMENT_COUNT_BELOW_KEPT',
+    );
+    // Mais em aberto que os centavos do que falta.
+    expect(replanned(new Decimal('100.02'), 4, day('2026-11-10'), [kept(1, '100.00')])).toBe(
+      'INSTALLMENT_COUNT_BELOW_KEPT',
+    );
+  });
+});
+
+/** Uma parcela de R$ 100,00, não cancelada, com o vencimento e a soma conciliada dados. */
 function installment(dueDate: string, reconciledAmount = '0.00') {
-  return { amount: new Decimal('100.00'), reconciledAmount: new Decimal(reconciledAmount), dueDate: day(dueDate) };
+  return {
+    amount: new Decimal('100.00'),
+    reconciledAmount: new Decimal(reconciledAmount),
+    dueDate: day(dueDate),
+    canceledAt: null,
+  };
 }
 
 describe('installmentStatus', () => {
@@ -68,5 +133,14 @@ describe('installmentStatus', () => {
 
     expect(installmentStatus(installment('2026-11-01', '100.00'), today)).toBe('settled');
     expect(installmentStatus(installment('2026-12-01', '100.00'), today)).toBe('settled');
+  });
+
+  it('com o cancelamento, é cancelada, antes de qualquer outra situação', () => {
+    const today = day('2026-11-15');
+    const canceledAt = new Date('2026-11-10T12:00:00Z');
+
+    expect(installmentStatus({ ...installment('2026-11-01'), canceledAt }, today)).toBe('canceled');
+    expect(installmentStatus({ ...installment('2026-12-01'), canceledAt }, today)).toBe('canceled');
+    expect(installmentStatus({ ...installment('2026-12-01'), canceledAt: null }, today)).toBe('expected');
   });
 });

@@ -160,6 +160,9 @@ export class ReconciliationService {
     date: string,
     prefix: AccountCodePrefix,
   ): Promise<InstallmentPayment> {
+    if (target.canceledAt) {
+      throw refused('INSTALLMENT_CANCELED', 'Esta parcela está cancelada e não é paga. Escolha outra parcela.');
+    }
     const open = target.amount.minus(target.reconciledAmount);
     if (!open.greaterThan(0)) {
       throw refused(

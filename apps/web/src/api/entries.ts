@@ -2,7 +2,16 @@ import 'server-only';
 
 import { cache } from 'react';
 
-import { type DataResult, dataResult, type ReadResult, readResult } from './api-error';
+import {
+  type CommandResult,
+  commandResult,
+  type DataResult,
+  dataResult,
+  MAX_PAGE_SIZE,
+  type ReadResult,
+  readAllPages,
+  readResult,
+} from './api-error';
 import { api } from './client';
 import { currentFinancialContext } from './financial-context';
 import type { components } from './schema';
@@ -16,6 +25,8 @@ export type Installment = components['schemas']['Installment'];
 export type InstallmentStatus = Installment['status'];
 export type InstallmentPage = components['schemas']['InstallmentPage'];
 export type NewEntry = components['schemas']['NewEntry'];
+export type EntryEdit = components['schemas']['EntryEdit'];
+type InstallmentCorrection = components['schemas']['InstallmentCorrection'];
 
 /** O tamanho da página da lista do mês e da tabela das parcelas (design-system.md, seções 4.1 e 4.4). */
 const PAGE_SIZE = 10;
@@ -74,4 +85,40 @@ export function listInstallments(id: string, page: number): Promise<ReadResult<I
 /** Registra um lançamento de uma pessoa física, com as parcelas. */
 export function createEntry(body: NewEntry): Promise<DataResult<Entry>> {
   return dataResult((signal) => api.POST('/v1/entries', { body, signal }));
+}
+
+/** Todas as parcelas do lançamento, pelo número, que a edição mostra na prévia. */
+export function listAllInstallments(id: string): Promise<ReadResult<Installment[]>> {
+  return readAllPages(
+    (page) =>
+      readResult((init) =>
+        api.GET('/v1/entries/{id}/installments', {
+          params: { path: { id }, query: { page, pageSize: MAX_PAGE_SIZE } },
+          ...init,
+        }),
+      ),
+    (installment) => installment,
+  );
+}
+
+/** Edita o lançamento, com a versão lida: as pagas e as canceladas ficam, e as em aberto podem ser refeitas. */
+export function updateEntry(id: string, body: EntryEdit): Promise<DataResult<Entry>> {
+  return dataResult((signal) => api.PUT('/v1/entries/{id}', { params: { path: { id } }, body, signal }));
+}
+
+/** Exclui o lançamento sem parcela paga, com as parcelas. */
+export function deleteEntry(id: string): Promise<CommandResult> {
+  return commandResult((signal) => api.DELETE('/v1/entries/{id}', { params: { path: { id } }, signal }));
+}
+
+/** Corrige o valor e o vencimento de uma parcela em aberto, com a versão lida do lançamento. */
+export function correctInstallment(id: string, body: InstallmentCorrection): Promise<DataResult<Installment>> {
+  return dataResult((signal) => api.PUT('/v1/installments/{id}', { params: { path: { id } }, body, signal }));
+}
+
+/** Cancela uma parcela em aberto, com a versão lida do lançamento. */
+export function cancelInstallment(id: string, version: number): Promise<DataResult<Installment>> {
+  return dataResult((signal) =>
+    api.POST('/v1/installments/{id}/cancellation', { params: { path: { id } }, body: { version }, signal }),
+  );
 }

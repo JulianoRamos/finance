@@ -30,6 +30,7 @@ export const STATUS_NAMES: Readonly<Record<InstallmentStatus, string>> = {
   expected: 'Prevista',
   overdue: 'Vencida',
   settled: 'Liquidada',
+  canceled: 'Cancelada',
 };
 
 /** O estado da lista do mês, que fica no endereço: o filtro da lista da api. */

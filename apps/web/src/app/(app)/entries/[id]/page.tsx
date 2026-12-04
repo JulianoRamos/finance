@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 
@@ -5,6 +6,7 @@ import { type AccountChoice, listAccountChoices } from '@/api/accounts';
 import { type Entry, getEntry, type InstallmentPage, listInstallments } from '@/api/entries';
 import { listInstallmentPayments } from '@/api/installment-payments';
 
+import { SECONDARY_BUTTON } from '../../../_shell/buttons';
 import { dayBefore, formatCalendarDate, todayCalendarDate } from '../../../_shell/format';
 import { requestedPage } from '../../../_shell/list-page';
 import { LoadError } from '../../../_shell/load-error';
@@ -14,6 +16,7 @@ import { UrlPagination } from '../../../_shell/url-pagination';
 import { categoryPath } from '../../../_shell/category-text';
 import { type InstallmentStatus, numberText, OCCURRED_ON_LABELS, PURPOSE_NAMES, TYPE_NAMES } from '../entry-text';
 import { StatusBadge } from '../installment-status';
+import { DeleteEntry } from './delete-entry';
 import { InstallmentActions, type MenuPayment } from './installment-actions';
 
 const PANEL = 'flex flex-col gap-6 rounded-md border border-hairline bg-surface p-4 md:p-6';
@@ -133,9 +136,8 @@ function Installments({
                   </td>
                   <td className={`${CELL} text-right`}>
                     <InstallmentActions
-                      description={entry.description}
+                      entry={entry}
                       installment={installment}
-                      installmentCount={entry.installmentCount}
                       direction={direction}
                       payment={payment ?? null}
                       accounts={ownAccounts}
@@ -156,9 +158,9 @@ function Installments({
 }
 
 /**
- * O detalhe do lançamento: o tipo e a forma, a descrição, os dados e as parcelas, com a página delas no
- * endereço (`?installmentsPage=`), e o menu de cada parcela, com o pagamento. A correção, o cancelamento, a
- * edição e a exclusão entram com o KAN-30.
+ * O detalhe do lançamento: o tipo e a forma, a descrição, com o "Editar lançamento", os dados e as
+ * parcelas, com a página delas no endereço (`?installmentsPage=`) e o menu de cada uma, com o pagamento, a
+ * correção e o cancelamento, e o "Excluir lançamento", à esquerda do rodapé.
  */
 export default async function EntryDetail({ params, searchParams }: PageProps<'/entries/[id]'>) {
   await connection();
@@ -176,13 +178,18 @@ export default async function EntryDetail({ params, searchParams }: PageProps<'/
 
   return (
     <section aria-labelledby="entry-title" className={PANEL}>
-      <div className="flex flex-col gap-1">
-        <span className="text-body-sm text-mute">
-          {TYPE_NAMES[entry.type]} {form}
-        </span>
-        <h2 id="entry-title" className="text-heading-md wrap-anywhere text-ink">
-          {entry.description}
-        </h2>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-body-sm text-mute">
+            {TYPE_NAMES[entry.type]} {form}
+          </span>
+          <h2 id="entry-title" className="text-heading-md wrap-anywhere text-ink">
+            {entry.description}
+          </h2>
+        </div>
+        <Link href={`/entries/${entry.id}/edit`} className={SECONDARY_BUTTON}>
+          Editar lançamento
+        </Link>
       </div>
       <dl className="grid gap-4 sm:grid-cols-2">
         <Datum term="Valor total">
@@ -209,6 +216,15 @@ export default async function EntryDetail({ params, searchParams }: PageProps<'/
       ) : (
         <LoadError>Não foi possível carregar as parcelas.</LoadError>
       )}
+      <div className="border-t border-hairline pt-4">
+        {/* Sem os pagamentos, a confirmação pede a exclusão, e a api recusa a do lançamento com parcela paga. */}
+        <DeleteEntry
+          id={entry.id}
+          description={entry.description}
+          installmentCount={entry.installmentCount}
+          paidCount={payments.status === 'ok' ? new Set(payments.data.map((paid) => paid.installmentId)).size : 0}
+        />
+      </div>
     </section>
   );
 }

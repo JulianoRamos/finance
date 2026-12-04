@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiHeader,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -24,13 +26,17 @@ import {
   RequiresFinancialContext,
   UNAUTHENTICATED_RESPONSE,
 } from '../../common/index.js';
-import { Entry, EntryId, EntryListQuery, EntryMonthPage, InstallmentPage, NewEntry } from './entries.dto.js';
+import { Entry, EntryEdit, EntryId, EntryListQuery, EntryMonthPage, InstallmentPage, NewEntry } from './entries.dto.js';
 import { EntriesService } from './entries.service.js';
 
 /** O parâmetro do id do lançamento, como o contrato o descreve. */
 const ID_PARAM = { name: 'id', format: 'uuid', description: 'O id do lançamento.' } as const;
 
 const NOT_FOUND_RESPONSE = { type: ApiError, description: '`NOT_FOUND`: o lançamento não existe.' };
+const OPERATE_FORBIDDEN_RESPONSE = {
+  type: ApiError,
+  description: '`FORBIDDEN`: o usuário não tem `operate` na entidade dona do lançamento (regra 6.1).',
+};
 const VIEW_FORBIDDEN_RESPONSE = {
   type: ApiError,
   description: '`FORBIDDEN`: o usuário não tem `view` nem `operate` na entidade dona do lançamento (regra 6.1).',
@@ -118,6 +124,54 @@ export class EntriesController {
   @ApiNotFoundResponse(NOT_FOUND_RESPONSE)
   get(@Param() params: EntryId): Promise<Entry> {
     return this.entries.get(params.id);
+  }
+
+  @Put(':id')
+  @ApiOperation({ summary: 'Edita um lançamento, com a versão lida.' })
+  @ApiParam(ID_PARAM)
+  @ApiOkResponse({
+    type: Entry,
+    description:
+      'O lançamento editado, na versão seguinte. As parcelas pagas e as canceladas ficam como estão; quando o total, o número de parcelas, o primeiro vencimento ou a conta mudam, as em aberto são refeitas com o que falta (o total menos as pagas e as canceladas), em centavos, com a diferença na primeira delas (regra 6.21).',
+  })
+  @ApiBadRequestResponse({
+    type: ApiError,
+    description:
+      '`INVALID_INPUT`: o id não é um UUID, a versão falta, ou o corpo não passa nas regras de `POST /v1/entries`, sem a entidade (em `fields`).',
+  })
+  @ApiUnauthorizedResponse(UNAUTHENTICATED_RESPONSE)
+  @ApiForbiddenResponse(OPERATE_FORBIDDEN_RESPONSE)
+  @ApiNotFoundResponse(NOT_FOUND_RESPONSE)
+  @ApiConflictResponse({
+    type: ApiError,
+    description:
+      '`VERSION_CONFLICT`: a `version` enviada não é a atual: o lançamento mudou desde a leitura (regra 6.20).',
+  })
+  @ApiUnprocessableEntityResponse({
+    type: ApiError,
+    description:
+      '`ENTRY_TYPE_IMMUTABLE`: o tipo enviado não é o atual. As recusas da categoria e da conta de `POST /v1/entries` (`INVALID_CATEGORY`, `CATEGORY_NATURE_MISMATCH`, `INACTIVE_CATEGORY`, `INVALID_ACCOUNT` e `INACTIVE_ACCOUNT`). `TOTAL_BELOW_KEPT`: o total é menor que a soma das parcelas pagas e das canceladas, que ficam. `INSTALLMENT_COUNT_BELOW_KEPT`: o número de parcelas não cabe as pagas e as canceladas, que mantêm o número delas.',
+  })
+  update(@Param() params: EntryId, @Body() body: EntryEdit): Promise<Entry> {
+    return this.entries.update(params.id, body);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Exclui um lançamento sem parcela paga.' })
+  @ApiParam(ID_PARAM)
+  @ApiNoContentResponse({ description: 'O lançamento e as parcelas dele foram excluídos (regra 6.20).' })
+  @ApiBadRequestResponse({ type: ApiError, description: '`INVALID_INPUT`: o id não é um UUID (em `fields`).' })
+  @ApiUnauthorizedResponse(UNAUTHENTICATED_RESPONSE)
+  @ApiForbiddenResponse(OPERATE_FORBIDDEN_RESPONSE)
+  @ApiNotFoundResponse(NOT_FOUND_RESPONSE)
+  @ApiUnprocessableEntityResponse({
+    type: ApiError,
+    description:
+      '`ENTRY_HAS_PAYMENTS`: o lançamento tem parcela paga; para excluí-lo, desfaça antes os pagamentos (regra 6.20).',
+  })
+  remove(@Param() params: EntryId): Promise<void> {
+    return this.entries.remove(params.id);
   }
 
   @Get(':id/installments')

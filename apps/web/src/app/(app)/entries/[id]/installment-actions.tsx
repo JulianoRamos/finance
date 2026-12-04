@@ -1,6 +1,6 @@
 'use client';
 
-import { CircleCheck, Ellipsis, Undo2, Wallet } from 'lucide-react';
+import { Ban, CircleCheck, Ellipsis, Info, Pencil, Undo2, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { DropdownMenu } from 'radix-ui';
 import { useActionState, useEffect, useState } from 'react';
@@ -13,8 +13,8 @@ import { FormDialog, FormDialogCancel } from '../../../_shell/form-dialog';
 import { UNSAVED_FORM_STATE } from '../../../_shell/form-state';
 import { Hint } from '../../../_shell/hint';
 import { MENU_ITEM, MENU_ITEM_DESTRUCTIVE, MENU_LABEL, MENU_PANEL, MENU_SEPARATOR } from '../../../_shell/menu';
-import { formatMoney } from '../../../_shell/money';
-import { payInstallmentAction, undoPaymentAction } from '../actions';
+import { formatMoney, formatMoneyInput, fromCents, parseMoneyInput, toCents } from '../../../_shell/money';
+import { cancelInstallmentAction, correctInstallmentAction, payInstallmentAction, undoPaymentAction } from '../actions';
 import { DateShortcuts, type ShortcutDays } from '../date-shortcuts';
 import { type InstallmentStatus, numberText } from '../entry-text';
 
@@ -126,41 +126,131 @@ function PaymentForm({
   );
 }
 
+/** O que o cancelamento diz das outras parcelas do lançamento. */
+function othersText(others: number): string {
+  if (others === 0) return 'O lançamento fica só com ela, cancelada.';
+  if (others === 1) return 'A outra parcela continua como está.';
+  return `As outras ${String(others)} parcelas continuam como estão.`;
+}
+
+/** O lançamento como o menu da parcela o conhece: a descrição, o total, o número de parcelas e a versão lida. */
+export interface MenuEntry {
+  readonly description: string;
+  readonly totalAmount: string;
+  readonly installmentCount: number;
+  readonly version: number;
+}
+
+/**
+ * O formulário de corrigir a parcela: o valor e o vencimento, começando pelos atuais, e o total novo do
+ * lançamento, a soma das parcelas, que acompanha o valor digitado. Ele só existe com o diálogo aberto,
+ * então cada abertura começa do zero.
+ */
+function CorrectionForm({
+  entry,
+  installment,
+  onSaved,
+}: Readonly<{ entry: MenuEntry; installment: MenuInstallment; onSaved: () => void }>) {
+  const [state, action] = useActionState(correctInstallmentAction, UNSAVED_FORM_STATE);
+  useEffect(() => {
+    if (state.saved) onSaved();
+  }, [state.saved, onSaved]);
+  const [amount, setAmount] = useState(state.values?.amount ?? formatMoneyInput(installment.amount));
+  const [dueDate, setDueDate] = useState(state.values?.dueDate ?? installment.dueDate);
+  const typed = parseMoneyInput(amount);
+  const newTotal =
+    typed === null ? null : fromCents(toCents(entry.totalAmount) - toCents(installment.amount) + toCents(typed));
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="installmentId" value={installment.id} />
+      <input type="hidden" name="version" value={entry.version} />
+      <div className="grid gap-3 md:grid-cols-2">
+        <ControlField id="correction-amount" label="Valor (R$)" error={state.fields.amount}>
+          <input
+            id="correction-amount"
+            name="amount"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            value={amount}
+            onChange={(event) => {
+              setAmount(event.target.value);
+            }}
+            onBlur={() => {
+              if (typed !== null) setAmount(formatMoneyInput(typed));
+            }}
+            className={`${inputClass('app')} text-right tabular-nums`}
+            {...describedBy('correction-amount', state.fields.amount)}
+          />
+        </ControlField>
+        <DateField
+          id="correction-due-date"
+          name="dueDate"
+          label="Vencimento"
+          autoComplete="off"
+          size="app"
+          value={dueDate}
+          onValueChange={setDueDate}
+          error={state.fields.dueDate}
+        />
+      </div>
+      <div className="flex items-start gap-3 rounded-md border border-accent-soft bg-accent-soft px-4 py-3 text-ink">
+        <Info size={16} strokeWidth={1.5} aria-hidden="true" className="mt-1 flex-none text-link" />
+        <p>
+          {newTotal === null
+            ? 'O total do lançamento passa a ser a soma das parcelas. As outras parcelas não mudam.'
+            : `O total do lançamento passa de ${formatMoney(entry.totalAmount)} para ${formatMoney(newTotal)}. As outras parcelas não mudam.`}
+        </p>
+      </div>
+      {state.message && <ErrorNotice>{state.message}</ErrorNotice>}
+      <div className="flex flex-col-reverse gap-2 md:flex-row md:justify-end">
+        <FormDialogCancel />
+        <SubmitButton size="app">Salvar parcela</SubmitButton>
+      </div>
+    </form>
+  );
+}
+
 /**
  * O menu de ações de uma parcela, na tabela das parcelas (design-system.md, seção 4.4): na em aberto, o
- * "Marcar como paga", que abre o diálogo do pagamento; na liquidada, o "Ver o pagamento", que abre a
- * conta, e o "Desfazer pagamento", com a confirmação. A correção e o cancelamento entram com o KAN-30.
+ * "Marcar como paga", que abre o diálogo do pagamento, o "Corrigir valor ou vencimento", que abre o da
+ * correção, e o "Cancelar parcela", por último, com a confirmação; na liquidada, o "Ver o pagamento", que
+ * abre a conta, e o "Desfazer pagamento", com a confirmação. A cancelada não tem ações.
  */
 export function InstallmentActions({
-  description,
+  entry,
   installment,
-  installmentCount,
   direction,
   payment,
   accounts,
   days,
 }: Readonly<{
-  description: string;
+  entry: MenuEntry;
   installment: MenuInstallment;
-  installmentCount: number;
   direction: 'inflow' | 'outflow';
   payment: MenuPayment | null;
   accounts: readonly PaymentAccount[];
   days: ShortcutDays;
 }>) {
   const [paying, setPaying] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const undo = useConfirmedCommand(undoPaymentAction, { id: payment?.id ?? '' });
+  const cancel = useConfirmedCommand(cancelInstallmentAction, { id: installment.id, version: entry.version });
+  if (installment.status === 'canceled') return null;
+  const { description, installmentCount } = entry;
   const label = `Ações da parcela ${String(installment.number)}`;
   const position = `Parcela ${numberText(installment.number, installmentCount)}`;
+  const message = undo.message ?? cancel.message;
 
   return (
     <>
-      {undo.message && <ErrorNotice>{undo.message}</ErrorNotice>}
+      {message && <ErrorNotice>{message}</ErrorNotice>}
       <DropdownMenu.Root modal={false}>
         <Hint label={label} expanded={false} side="bottom">
           <DropdownMenu.Trigger
             aria-label={label}
-            disabled={undo.pending}
+            disabled={undo.pending || cancel.pending}
             className={`inline-flex size-7 ${GHOST_ICON_BUTTON} aria-expanded:bg-surface-subtle`}
           >
             <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -204,6 +294,25 @@ export function InstallmentActions({
                   <CircleCheck size={16} strokeWidth={1.5} aria-hidden="true" />
                   Marcar como paga
                 </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={MENU_ITEM}
+                  onSelect={() => {
+                    setCorrecting(true);
+                  }}
+                >
+                  <Pencil size={16} strokeWidth={1.5} aria-hidden="true" />
+                  Corrigir valor ou vencimento
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator className={MENU_SEPARATOR} />
+                <DropdownMenu.Item
+                  className={MENU_ITEM_DESTRUCTIVE}
+                  onSelect={() => {
+                    cancel.setConfirming(true);
+                  }}
+                >
+                  <Ban size={16} strokeWidth={1.5} aria-hidden="true" />
+                  Cancelar parcela
+                </DropdownMenu.Item>
               </>
             )}
           </DropdownMenu.Content>
@@ -225,6 +334,31 @@ export function InstallmentActions({
           }}
         />
       </FormDialog>
+      <FormDialog
+        open={correcting}
+        onOpenChange={setCorrecting}
+        title={`Corrigir a parcela ${String(installment.number)}`}
+        description={`${description} · só esta parcela muda`}
+      >
+        <CorrectionForm
+          entry={entry}
+          installment={installment}
+          onSaved={() => {
+            setCorrecting(false);
+          }}
+        />
+      </FormDialog>
+      {!payment && (
+        <ConfirmDialog
+          open={cancel.confirming}
+          onOpenChange={cancel.setConfirming}
+          title={`Cancelar a parcela ${String(installment.number)} de ${description}?`}
+          description={`A parcela de ${formatMoney(installment.amount)} de ${formatCalendarDate(installment.dueDate)} deixa de ser esperada e fica no lançamento como cancelada. ${othersText(installmentCount - 1)} O cancelamento não volta: para cobrar de novo, registre outro lançamento.`}
+          cancelLabel="Voltar"
+          confirmLabel="Cancelar parcela"
+          onConfirm={cancel.run}
+        />
+      )}
       {payment && (
         <ConfirmDialog
           open={undo.confirming}

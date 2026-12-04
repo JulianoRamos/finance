@@ -395,6 +395,40 @@ const SCREENS: readonly Screen[] = [
     },
   },
   {
+    name: 'o diálogo de corrigir uma parcela',
+    open: async (page, baseURL) => {
+      await (await openEntryWithMenu(page, baseURL, { paid: false })).click();
+      await page.getByRole('menuitem', { name: 'Corrigir valor ou vencimento' }).click();
+      await expect(page.getByRole('dialog', { name: 'Corrigir a parcela 1' })).toBeVisible();
+    },
+  },
+  {
+    name: 'a confirmação de cancelar uma parcela',
+    open: async (page, baseURL) => {
+      await (await openEntryWithMenu(page, baseURL, { paid: false })).click();
+      await page.getByRole('menuitem', { name: 'Cancelar parcela' }).click();
+      await expect(page.getByRole('alertdialog', { name: /^Cancelar a parcela 1 de / })).toBeVisible();
+    },
+  },
+  {
+    name: 'a edição do lançamento com a prévia',
+    open: async (page, baseURL) => {
+      await openEntryWithMenu(page, baseURL, { paid: true });
+      await page.getByRole('link', { name: 'Editar lançamento' }).click();
+      const form = page.getByRole('form', { name: 'Editar lançamento' });
+      await form.getByLabel('Número de parcelas').fill('4');
+      await expect(form.getByRole('list', { name: 'Prévia das parcelas' }).getByRole('listitem')).toHaveCount(4);
+    },
+  },
+  {
+    name: 'a confirmação de excluir o lançamento',
+    open: async (page, baseURL) => {
+      await openTestEntry(page, baseURL);
+      await page.getByRole('button', { name: 'Excluir lançamento' }).click();
+      await expect(page.getByRole('alertdialog', { name: /^Excluir o lançamento / })).toBeVisible();
+    },
+  },
+  {
     name: 'a Visão Familiar',
     open: async (page, baseURL) => {
       const user = await createTestUser();
