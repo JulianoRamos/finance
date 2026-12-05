@@ -2,14 +2,18 @@
 
 import { ArrowRightLeft } from 'lucide-react';
 
-import { SECONDARY_BUTTON } from '../../../_shell/buttons';
-import { useContextSelector } from '../../../_shell/context-selector';
+import { SECONDARY_BUTTON } from './buttons';
+import { useContextSelector } from './context-selector';
 
 /**
- * A nova conta num contexto sem nenhuma entidade ativa, como um grupo vazio: não há dona para escolher,
- * então a tela diz o motivo e abre o seletor de contexto, no lugar do formulário.
+ * O aviso de um cadastro que o contexto financeiro não permite, no lugar do formulário: diz o motivo, o que
+ * fazer, e abre o seletor de contexto.
  */
-export function NoOwnerNotice() {
+export function ChangeContextNotice({
+  title,
+  reason,
+  hint,
+}: Readonly<{ title: string; reason: string; hint: string }>) {
   const contextSelector = useContextSelector();
   return (
     <section
@@ -17,12 +21,10 @@ export function NoOwnerNotice() {
       className="flex flex-col items-start gap-3 rounded-md border border-hairline bg-surface p-4 md:p-6"
     >
       <h2 id="new-title" className="text-heading-md text-ink">
-        Nova conta
+        {title}
       </h2>
-      <p>O contexto escolhido não tem nenhuma entidade ativa.</p>
-      <p className="text-body-sm text-mute">
-        A conta é de uma entidade do contexto. Troque o contexto para um que tenha a dona da conta.
-      </p>
+      <p>{reason}</p>
+      <p className="text-body-sm text-mute">{hint}</p>
       <button
         type="button"
         className={SECONDARY_BUTTON}

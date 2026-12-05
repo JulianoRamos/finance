@@ -12,6 +12,7 @@ import {
 
 import {
   ApiError,
+  currentEntityLevels,
   currentFinancialContext,
   FINANCIAL_CONTEXT_HEADER,
   RequiresFinancialContext,
@@ -50,8 +51,15 @@ export class FinancialContextController {
     description:
       '`FORBIDDEN`: o usuário não tem `view` nem `operate` numa entidade do contexto, ou o id não é de nenhuma entidade nem de nenhum grupo (regra 6.2).',
   })
-  get(): FinancialContext {
+  async get(): Promise<FinancialContext> {
     const context = currentFinancialContext();
-    return { ...context, entities: [...context.entities] };
+    // O guard já conferiu `view` em cada entidade do contexto, então toda entidade tem um nível.
+    const levels = await currentEntityLevels();
+    const entities = context.entities.map((entity) => {
+      const level = levels.get(entity.id);
+      if (!level) throw new Error('A rota pede o nível numa entidade que a autenticação não conferiu.');
+      return { ...entity, level };
+    });
+    return { ...context, entities };
   }
 }

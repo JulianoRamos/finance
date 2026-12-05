@@ -89,7 +89,7 @@ describe('Contexto financeiro', () => {
         id: allowed.id,
         name: allowed.name,
         isFamilyView: false,
-        entities: [{ id: allowed.id, type: 'company', name: allowed.name, active: true }],
+        entities: [{ id: allowed.id, type: 'company', name: allowed.name, active: true, level: 'view' }],
       });
       for (const refused of [forbidden, nonexistent, noGroup])
         expect(refused.body).toMatchObject({ code: 'FORBIDDEN' });
@@ -126,7 +126,7 @@ describe('Contexto financeiro', () => {
         id: group.id,
         name: group.name,
         isFamilyView: false,
-        entities: [company, person].map(({ id, type, name }) => ({ id, type, name, active: true })),
+        entities: [company, person].map(({ id, type, name }) => ({ id, type, name, active: true, level: 'view' })),
       });
       expect(listed.body).toMatchObject({ total: 1, items: [{ id: group.id }] });
       expect(emptyRead.body).toMatchObject({ kind: 'group', id: empty.id, entities: [] });
@@ -151,4 +151,30 @@ describe('Contexto financeiro', () => {
       expect(refusedRead.body).toMatchObject({ code: 'FORBIDDEN' });
     },
   );
+
+  it('cada entidade do contexto traz o nível do usuário nela', { tags: ['@KAN-31-CA1'] }, async () => {
+    const manager = await newSession(app);
+    const prefix = uniquePrefix();
+    const operated = await newEntity(manager, { type: 'individual', name: uniqueName(`${prefix} Ana`) });
+    const viewed = await newEntity(manager, { type: 'individual', name: uniqueName(`${prefix} Bruno`) });
+    const group = await newGroup(manager, uniqueName(`${prefix} Grupo`), [viewed.id, operated.id]);
+    const { token } = await newSessionByRoute(app, manager, {
+      permissions: [
+        { entityId: operated.id, level: 'operate' },
+        { entityId: viewed.id, level: 'view' },
+      ],
+    });
+
+    const read = await getContext(token, `group:${group.id}`).expect(200);
+    const operatedRead = await getContext(token, `entity:${operated.id}`).expect(200);
+    const viewedRead = await getContext(token, `entity:${viewed.id}`).expect(200);
+
+    // Os nomes têm o mesmo prefixo, e "Ana" vem antes de "Bruno".
+    expect((read.body as { entities: unknown[] }).entities).toEqual([
+      { id: operated.id, type: 'individual', name: operated.name, active: true, level: 'operate' },
+      { id: viewed.id, type: 'individual', name: viewed.name, active: true, level: 'view' },
+    ]);
+    expect(operatedRead.body).toMatchObject({ entities: [{ id: operated.id, level: 'operate' }] });
+    expect(viewedRead.body).toMatchObject({ entities: [{ id: viewed.id, level: 'view' }] });
+  });
 });

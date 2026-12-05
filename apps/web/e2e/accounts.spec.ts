@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-import { createTestGroup, createTestIndividual, deleteTestGroup, uniqueName } from './support/entities';
+import {
+  createTestGroup,
+  createTestIndividual,
+  deleteTestGroup,
+  lowerToViewAccess,
+  uniqueName,
+} from './support/entities';
+import { enterFinancialContext } from './support/financial-context';
 import { createTestUser, signIn, uniqueOrigin } from './support/users';
 
 test('o usuário cadastra, edita e desativa uma conta', { tag: '@KAN-23-CA7' }, async ({ page, baseURL }) => {
@@ -109,3 +116,36 @@ test('a nova conta num contexto sem entidade ativa pede para trocar o contexto',
     await deleteTestGroup(user, group.id);
   }
 });
+
+test(
+  'a nova conta oferece como dona só as entidades em que o usuário opera',
+  { tag: '@KAN-31-CA3' },
+  async ({ page, baseURL }) => {
+    await page.setExtraHTTPHeaders({ 'X-Forwarded-For': uniqueOrigin() });
+    const user = await createTestUser();
+    const operated = await createTestIndividual(user, uniqueName('Ana Opera'));
+    const viewed = await createTestIndividual(user, uniqueName('Bruno Vê'));
+    const group = await createTestGroup(user, [operated, viewed]);
+    await lowerToViewAccess(user, viewed);
+    try {
+      await signIn(page.context(), user, baseURL ?? '');
+      await enterFinancialContext(page.context(), baseURL ?? '', `group:${group.id}`);
+
+      await page.goto('/accounts/new');
+
+      const owner = page.getByLabel('Entidade');
+      await expect(owner.getByRole('option')).toHaveText(['Selecione', operated.name]);
+      await expect(owner).toHaveValue(operated.id);
+
+      await enterFinancialContext(page.context(), baseURL ?? '', `entity:${viewed.id}`);
+      await page.goto('/accounts/new');
+
+      await expect(
+        page.getByText('Você só pode ver as contas das entidades deste contexto, e não cadastrá-las.'),
+      ).toBeVisible();
+      await expect(page.getByRole('form', { name: 'Nova conta' })).toHaveCount(0);
+    } finally {
+      await deleteTestGroup(user, group.id);
+    }
+  },
+);

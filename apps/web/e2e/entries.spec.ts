@@ -1,8 +1,16 @@
 import { expect, test } from '@playwright/test';
 
 import { createTestAccount, daysAgo } from './support/accounts';
-import { createTestIndividual, postAsUser, uniqueName } from './support/entities';
+import {
+  createTestGroup,
+  createTestIndividual,
+  deleteTestGroup,
+  lowerToViewAccess,
+  postAsUser,
+  uniqueName,
+} from './support/entities';
 import { shown } from './support/entries';
+import { enterFinancialContext } from './support/financial-context';
 import { createTestUser, signIn, uniqueOrigin } from './support/users';
 
 /** A data `AAAA-MM-DD` `months` meses depois, no mesmo dia, ou no último dia do mês que não o tem. */
@@ -75,5 +83,39 @@ test(
       `2 de 3Saída: − R$ 333,33${shown(monthsAfter(today, 1))} · ${account.name}Prevista`,
       `3 de 3Saída: − R$ 333,33${shown(monthsAfter(today, 2))} · ${account.name}Prevista`,
     ]);
+  },
+);
+
+test(
+  'o novo lançamento oferece só as pessoas físicas em que o usuário opera, e explica quando não há nenhuma',
+  { tag: '@KAN-31-CA2' },
+  async ({ page, baseURL }) => {
+    await page.setExtraHTTPHeaders({ 'X-Forwarded-For': uniqueOrigin() });
+    const user = await createTestUser();
+    const operated = await createTestIndividual(user, uniqueName('Ana Opera'));
+    const viewed = await createTestIndividual(user, uniqueName('Bruno Vê'));
+    await createTestAccount(user, operated);
+    const group = await createTestGroup(user, [operated, viewed]);
+    await lowerToViewAccess(user, viewed);
+    try {
+      await signIn(page.context(), user, baseURL ?? '');
+      await enterFinancialContext(page.context(), baseURL ?? '', `group:${group.id}`);
+
+      await page.goto('/entries/new');
+      const entity = page.getByRole('form', { name: 'Novo lançamento' }).getByLabel('Entidade');
+      await expect(entity.getByRole('option')).toHaveText([operated.name]);
+      await expect(entity).toHaveValue(operated.id);
+
+      await enterFinancialContext(page.context(), baseURL ?? '', `entity:${viewed.id}`);
+      await page.goto('/entries/new');
+
+      await expect(
+        page.getByText('Você só pode ver os lançamentos das pessoas físicas deste contexto, e não registrá-los.'),
+      ).toBeVisible();
+      await expect(page.getByRole('form', { name: 'Novo lançamento' })).toHaveCount(0);
+      await expect(page.getByRole('main').getByRole('button', { name: 'Trocar o contexto' })).toBeVisible();
+    } finally {
+      await deleteTestGroup(user, group.id);
+    }
   },
 );

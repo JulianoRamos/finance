@@ -123,6 +123,28 @@ export type CurrentFinancialContext =
   | { status: 'unauthenticated' }
   | { status: 'unavailable' };
 
+/** As entidades em que o usuário pode cadastrar, ou por que não há nenhuma. */
+export type OperableEntities =
+  { status: 'none' } | { status: 'view-only' } | { status: 'ok'; entities: { id: string; name: string }[] };
+
+/**
+ * As entidades ativas do contexto que passam no filtro e em que o usuário tem `operate` (regra 6.1):
+ * `none` quando o contexto não tem nenhuma ativa que passe no filtro, e `view-only` quando ele só vê as que
+ * tem.
+ */
+export function operableEntities(
+  context: Extract<CurrentFinancialContext, { status: 'ok' | 'none' }>,
+  filter: (entity: FinancialContextEntity) => boolean = () => true,
+): OperableEntities {
+  const active =
+    context.status === 'ok' ? context.context.entities.filter((entity) => entity.active && filter(entity)) : [];
+  if (active.length === 0) return { status: 'none' };
+  const entities = active
+    .filter((entity) => entity.level === 'operate')
+    .map((entity) => ({ id: entity.id, name: entity.name }));
+  return entities.length > 0 ? { status: 'ok', entities } : { status: 'view-only' };
+}
+
 /** O contexto do cabeçalho dado, como o contexto da requisição, ou `not-found` quando a api o recusa. */
 async function contextOf(reference: string): Promise<CurrentFinancialContext | { status: 'not-found' }> {
   const read = await readFinancialContext(reference);

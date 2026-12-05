@@ -5,7 +5,9 @@ import type { Request } from 'express';
 
 import {
   apiError,
+  currentEntityLevels,
   FINANCIAL_CONTEXT_HEADER,
+  hasEntityLevel,
   parseFinancialContext,
   type PermissionLevel,
   PUBLIC_ROUTE,
@@ -74,7 +76,7 @@ export class SessionGuard implements CanActivate {
       REQUIRED_FINANCIAL_CONTEXT,
       context.getHandler(),
     );
-    if (contextLevel) await this.checkFinancialContext(request, session.user.id, contextLevel);
+    if (contextLevel) await this.checkFinancialContext(request, contextLevel);
     const required = this.reflector.get<PermissionLevel | undefined>(REQUIRED_ENTITY_LEVEL, context.getHandler());
     if (!required) return true;
     const entityId = request.params.id;
@@ -83,8 +85,7 @@ export class SessionGuard implements CanActivate {
       throw new Error('A rota marcada com @RequiresEntityLevel não tem o parâmetro id.');
     // Um id que não é UUID segue para a validação da rota, que responde 400 com o campo.
     if (isUUID(entityId)) {
-      const level = (await this.permissions.levelsOf(session.user.id, [entityId])).get(entityId);
-      if (!satisfiesLevel(level, required)) {
+      if (!(await hasEntityLevel(entityId, required))) {
         throw forbidden(
           required === 'view'
             ? 'Você não tem acesso a esta entidade.'
@@ -98,9 +99,10 @@ export class SessionGuard implements CanActivate {
   /**
    * Resolve o contexto financeiro do cabeçalho e confere o nível exigido em cada entidade dele (regra
    * 6.2), antes da rota de dados. O id que não é de nenhuma entidade nem grupo responde como a falta de
-   * permissão, para a resposta não dizer se o registro existe.
+   * permissão, para a resposta não dizer se o registro existe. Os níveis vêm da leitura da requisição, a
+   * mesma que a rota usa depois.
    */
-  private async checkFinancialContext(request: Request, userId: string, required: PermissionLevel): Promise<void> {
+  private async checkFinancialContext(request: Request, required: PermissionLevel): Promise<void> {
     const reference = parseFinancialContext(request.header(FINANCIAL_CONTEXT_HEADER));
     if (!reference) {
       throw apiError(HttpStatus.BAD_REQUEST, 'INVALID_INPUT', 'Escolha um contexto financeiro.', {
@@ -109,10 +111,7 @@ export class SessionGuard implements CanActivate {
     }
     const resolved = await this.financialContexts.resolve(reference);
     if (!resolved) throw forbidden('Você não tem acesso a este contexto financeiro.');
-    const levels = await this.permissions.levelsOf(
-      userId,
-      resolved.entities.map((entity) => entity.id),
-    );
+    const levels = await currentEntityLevels();
     if (!resolved.entities.every((entity) => satisfiesLevel(levels.get(entity.id), required))) {
       throw forbidden('Você não tem acesso a todas as entidades deste contexto financeiro.');
     }

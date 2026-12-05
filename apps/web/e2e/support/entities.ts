@@ -145,3 +145,19 @@ export async function grantFamilyViewAccess(user: TestUser): Promise<void> {
     );
   });
 }
+
+/**
+ * Baixa para `view` o nível do usuário de teste na entidade, gravado no banco de desenvolvimento com o papel
+ * da api: quem cria a entidade tem `operate` nela, e só quem gere acessos muda permissões pela rota.
+ */
+export async function lowerToViewAccess(user: TestUser, entity: TestEntity): Promise<void> {
+  await withDevDatabase(async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE permission SET level = 'view', updated_at = now()
+       FROM "user" u
+       WHERE permission.user_id = u.id AND u.email = $1 AND permission.entity_id = $2`,
+      [user.email, entity.id],
+    );
+    if (rowCount !== 1) throw new Error('O usuário de teste não tem permissão na entidade para baixar a view.');
+  });
+}
