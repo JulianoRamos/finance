@@ -104,6 +104,15 @@ describe('Entidades', () => {
     expect(await listOf(token, { q: companyName })).toEqual([company.body]);
   });
 
+  it('lê a entidade com o id em maiúsculas, com a permissão conferida', async () => {
+    const token = await newSession(app);
+    const person = await create(token, { type: 'individual', name: uniqueName('Ana') }).expect(201);
+
+    const read = await get(token, (person.body as Entity).id.toUpperCase()).expect(200);
+
+    expect(read.body).toEqual(person.body);
+  });
+
   it('recusa um documento repetido ou inválido', { tags: ['@KAN-11-CA1'] }, async () => {
     const token = await newSession(app);
     const cnpj = uniqueCnpj();

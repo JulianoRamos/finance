@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-import { EntityType } from '../../common/index.js';
+import { EntityType, PermissionLevel } from '../../common/index.js';
 
 export class FinancialContextEntity {
   @ApiProperty({ format: 'uuid', description: 'O id da entidade.' })
@@ -16,6 +16,12 @@ export class FinancialContextEntity {
     description: 'Falso na entidade desativada: ela continua no contexto, pelos números do passado (regra 6.2).',
   })
   active!: boolean;
+
+  @ApiProperty({
+    enum: PermissionLevel,
+    description: 'O nível do usuário da sessão na entidade: `view` lê, e `operate` lê e altera (regra 6.1).',
+  })
+  level!: PermissionLevel;
 }
 
 export class FinancialContext {
