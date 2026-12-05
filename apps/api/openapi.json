@@ -4727,6 +4727,114 @@
         ]
       }
     },
+    "/v1/entries/{id}/open-installments-cancellation": {
+      "post": {
+        "operationId": "EntriesController_cancelOpenInstallments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "O id do lançamento.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenInstallmentsCancellation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O lançamento, na versão seguinte, com todas as parcelas em aberto canceladas de uma vez. As pagas e as já canceladas ficam como estão, e o total continua a soma de todas as parcelas (LLD, seção 4.6).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_INPUT`: o id não é um UUID, ou a versão falta (em `fields`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: sem sessão, ou com a sessão encerrada, vencida pelo prazo máximo ou por inatividade.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: o usuário não tem `operate` na entidade dona do lançamento (regra 6.1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: o lançamento não existe, ou o usuário não o vê.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`VERSION_CONFLICT`: a `version` enviada não é a atual: o lançamento mudou desde a leitura (regra 6.20).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`NO_OPEN_INSTALLMENTS`: o lançamento não tem parcela em aberto: todas estão pagas ou canceladas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Cancela de uma vez as parcelas em aberto de um lançamento.",
+        "tags": [
+          "entries"
+        ]
+      }
+    },
     "/v1/installments/{id}": {
       "put": {
         "operationId": "InstallmentsController_correct",
@@ -8054,6 +8162,19 @@
           "page",
           "pageSize",
           "items"
+        ]
+      },
+      "OpenInstallmentsCancellation": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A versão lida (regra 6.20)."
+          }
+        },
+        "required": [
+          "version"
         ]
       },
       "InstallmentCorrection": {

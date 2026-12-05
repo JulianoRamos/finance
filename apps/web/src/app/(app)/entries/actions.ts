@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 
 import {
   cancelInstallment,
+  cancelOpenInstallments,
   correctInstallment,
   createEntry,
   deleteEntry,
@@ -244,6 +245,20 @@ export async function cancelInstallmentAction(
   { id, version }: { id: string; version: number },
 ): Promise<CommandMessage> {
   const result = await cancelInstallment(id, version);
+  if (!result.ok && result.code === 'UNAUTHENTICATED') redirect('/login');
+  revalidatePath('/entries', 'layout');
+  return { message: result.ok ? null : result.message };
+}
+
+/**
+ * Cancela de uma vez as parcelas em aberto do lançamento dado, com a versão lida, e lê de novo o detalhe e
+ * a lista; a recusa volta à tela.
+ */
+export async function cancelOpenInstallmentsAction(
+  _previous: CommandMessage,
+  { id, version }: { id: string; version: number },
+): Promise<CommandMessage> {
+  const result = await cancelOpenInstallments(id, version);
   if (!result.ok && result.code === 'UNAUTHENTICATED') redirect('/login');
   revalidatePath('/entries', 'layout');
   return { message: result.ok ? null : result.message };

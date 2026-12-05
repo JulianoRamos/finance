@@ -539,6 +539,11 @@ export class EntryId {
   id!: string;
 }
 
+export class OpenInstallmentsCancellation {
+  @VersionRead()
+  version!: number;
+}
+
 export class InstallmentCorrection {
   @VersionRead()
   version!: number;

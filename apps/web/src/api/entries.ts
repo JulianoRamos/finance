@@ -122,3 +122,14 @@ export function cancelInstallment(id: string, version: number): Promise<DataResu
     api.POST('/v1/installments/{id}/cancellation', { params: { path: { id } }, body: { version }, signal }),
   );
 }
+
+/** Cancela de uma vez as parcelas em aberto do lançamento, com a versão lida: as pagas e as canceladas ficam. */
+export function cancelOpenInstallments(id: string, version: number): Promise<DataResult<Entry>> {
+  return dataResult((signal) =>
+    api.POST('/v1/entries/{id}/open-installments-cancellation', {
+      params: { path: { id } },
+      body: { version },
+      signal,
+    }),
+  );
+}

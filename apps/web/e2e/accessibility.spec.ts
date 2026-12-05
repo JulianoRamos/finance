@@ -442,6 +442,18 @@ const SCREENS: readonly Screen[] = [
     },
   },
   {
+    name: 'a confirmação de excluir um lançamento com parcela paga e parcelas em aberto',
+    open: async (page, baseURL) => {
+      await openEntryWithMenu(page, baseURL, { paid: true });
+      await page.getByRole('button', { name: 'Excluir lançamento' }).click();
+      await expect(
+        page
+          .getByRole('alertdialog', { name: /^Excluir o lançamento / })
+          .getByRole('button', { name: 'Cancelar as parcelas em aberto' }),
+      ).toBeVisible();
+    },
+  },
+  {
     name: 'a Visão Familiar',
     open: async (page, baseURL) => {
       const user = await createTestUser();

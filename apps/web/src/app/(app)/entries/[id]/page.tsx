@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 
 import { type AccountChoice, listAccountChoices } from '@/api/accounts';
-import { type Entry, getEntry, type InstallmentPage, listInstallments } from '@/api/entries';
+import { type Entry, getEntry, type InstallmentPage, listAllInstallments, listInstallments } from '@/api/entries';
+import type { ReadResult } from '@/api/api-error';
 import { listInstallmentPayments } from '@/api/installment-payments';
 
 import { SECONDARY_BUTTON } from '../../../_shell/buttons';
@@ -14,7 +15,14 @@ import { loadOrNotFound } from '../../../_shell/load-or-not-found';
 import { MoneyValue } from '../../../_shell/money-value';
 import { UrlPagination } from '../../../_shell/url-pagination';
 import { categoryPath } from '../../../_shell/category-text';
-import { type InstallmentStatus, numberText, OCCURRED_ON_LABELS, PURPOSE_NAMES, TYPE_NAMES } from '../entry-text';
+import {
+  type InstallmentStatus,
+  isOpenInstallment,
+  numberText,
+  OCCURRED_ON_LABELS,
+  PURPOSE_NAMES,
+  TYPE_NAMES,
+} from '../entry-text';
 import { StatusBadge } from '../installment-status';
 import { DeleteEntry } from './delete-entry';
 import { InstallmentActions, type MenuPayment } from './installment-actions';
@@ -25,6 +33,16 @@ const CELL = 'border-t border-hairline py-2';
 
 /** O parâmetro do endereço da página das parcelas, que não se confunde com o da página da lista. */
 const INSTALLMENTS_PAGE = 'installmentsPage';
+
+/**
+ * Se o lançamento tem parcela em aberto: conta da página da tabela quando ela já traz todas as parcelas, e
+ * só lê as outras páginas quando há mais delas. Sem as parcelas, diz que não.
+ */
+async function hasOpenInstallment(id: string, page: ReadResult<InstallmentPage>): Promise<boolean> {
+  if (page.status === 'ok' && page.data.total <= page.data.items.length) return page.data.items.some(isOpenInstallment);
+  const all = await listAllInstallments(id);
+  return all.status === 'ok' && all.data.some(isOpenInstallment);
+}
 
 /** Um dado do lançamento: o nome e o valor. */
 function Datum({ term, children }: Readonly<{ term: string; children: React.ReactNode }>) {
@@ -196,6 +214,10 @@ export default async function EntryDetail({ params, searchParams }: PageProps<'/
   if (!entry) return <LoadError>Não foi possível carregar o lançamento.</LoadError>;
   if (installments.status === 'unauthenticated' || payments.status === 'unauthenticated') redirect('/login');
   const form = entry.installmentCount > 1 ? 'parcelada' : 'à vista';
+  const paidCount = payments.status === 'ok' ? new Set(payments.data.map((paid) => paid.installmentId)).size : 0;
+  // Com parcela paga, a confirmação de excluir oferece cancelar as em aberto, entre todas as parcelas, e não
+  // só as da página da tabela. Sem elas, a confirmação só explica a recusa.
+  const hasOpenInstallments = paidCount > 0 && (await hasOpenInstallment(id, installments));
 
   return (
     <section aria-labelledby="entry-title" className={PANEL}>
@@ -241,9 +263,11 @@ export default async function EntryDetail({ params, searchParams }: PageProps<'/
         {/* Sem os pagamentos, a confirmação pede a exclusão, e a api recusa a do lançamento com parcela paga. */}
         <DeleteEntry
           id={entry.id}
+          version={entry.version}
           description={entry.description}
           installmentCount={entry.installmentCount}
-          paidCount={payments.status === 'ok' ? new Set(payments.data.map((paid) => paid.installmentId)).size : 0}
+          paidCount={paidCount}
+          hasOpenInstallments={hasOpenInstallments}
         />
       </div>
     </section>

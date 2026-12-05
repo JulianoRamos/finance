@@ -26,7 +26,16 @@ import {
   RequiresFinancialContext,
   UNAUTHENTICATED_RESPONSE,
 } from '../../common/index.js';
-import { Entry, EntryEdit, EntryId, EntryListQuery, EntryMonthPage, InstallmentPage, NewEntry } from './entries.dto.js';
+import {
+  Entry,
+  EntryEdit,
+  EntryId,
+  EntryListQuery,
+  EntryMonthPage,
+  InstallmentPage,
+  NewEntry,
+  OpenInstallmentsCancellation,
+} from './entries.dto.js';
 import { EntriesService } from './entries.service.js';
 
 /** O parâmetro do id do lançamento, como o contrato o descreve. */
@@ -36,6 +45,11 @@ const NOT_FOUND_RESPONSE = { type: ApiError, description: '`NOT_FOUND`: o lança
 const OPERATE_FORBIDDEN_RESPONSE = {
   type: ApiError,
   description: '`FORBIDDEN`: o usuário não tem `operate` na entidade dona do lançamento (regra 6.1).',
+};
+const VERSION_CONFLICT_RESPONSE = {
+  type: ApiError,
+  description:
+    '`VERSION_CONFLICT`: a `version` enviada não é a atual: o lançamento mudou desde a leitura (regra 6.20).',
 };
 const VIEW_FORBIDDEN_RESPONSE = {
   type: ApiError,
@@ -142,11 +156,7 @@ export class EntriesController {
   @ApiUnauthorizedResponse(UNAUTHENTICATED_RESPONSE)
   @ApiForbiddenResponse(OPERATE_FORBIDDEN_RESPONSE)
   @ApiNotFoundResponse(NOT_FOUND_RESPONSE)
-  @ApiConflictResponse({
-    type: ApiError,
-    description:
-      '`VERSION_CONFLICT`: a `version` enviada não é a atual: o lançamento mudou desde a leitura (regra 6.20).',
-  })
+  @ApiConflictResponse(VERSION_CONFLICT_RESPONSE)
   @ApiUnprocessableEntityResponse({
     type: ApiError,
     description:
@@ -192,5 +202,30 @@ export class EntriesController {
   @ApiNotFoundResponse(NOT_FOUND_RESPONSE)
   installments(@Param() params: EntryId, @Query() query: PageQuery): Promise<InstallmentPage> {
     return this.entries.installments(params.id, pageRequest(query));
+  }
+
+  @Post(':id/open-installments-cancellation')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cancela de uma vez as parcelas em aberto de um lançamento.' })
+  @ApiParam(ID_PARAM)
+  @ApiOkResponse({
+    type: Entry,
+    description:
+      'O lançamento, na versão seguinte, com todas as parcelas em aberto canceladas de uma vez. As pagas e as já canceladas ficam como estão, e o total continua a soma de todas as parcelas (LLD, seção 4.6).',
+  })
+  @ApiBadRequestResponse({
+    type: ApiError,
+    description: '`INVALID_INPUT`: o id não é um UUID, ou a versão falta (em `fields`).',
+  })
+  @ApiUnauthorizedResponse(UNAUTHENTICATED_RESPONSE)
+  @ApiForbiddenResponse(OPERATE_FORBIDDEN_RESPONSE)
+  @ApiNotFoundResponse({ type: ApiError, description: '`NOT_FOUND`: o lançamento não existe, ou o usuário não o vê.' })
+  @ApiConflictResponse(VERSION_CONFLICT_RESPONSE)
+  @ApiUnprocessableEntityResponse({
+    type: ApiError,
+    description: '`NO_OPEN_INSTALLMENTS`: o lançamento não tem parcela em aberto: todas estão pagas ou canceladas.',
+  })
+  cancelOpenInstallments(@Param() params: EntryId, @Body() body: OpenInstallmentsCancellation): Promise<Entry> {
+    return this.entries.cancelOpenInstallments(params.id, body.version);
   }
 }
