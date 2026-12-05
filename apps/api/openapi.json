@@ -6523,13 +6523,22 @@
           "active": {
             "type": "boolean",
             "description": "Falso na entidade desativada: ela continua no contexto, pelos números do passado (regra 6.2)."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "view",
+              "operate"
+            ],
+            "description": "O nível do usuário da sessão na entidade: `view` lê, e `operate` lê e altera (regra 6.1)."
           }
         },
         "required": [
           "id",
           "type",
           "name",
-          "active"
+          "active",
+          "level"
         ]
       },
       "FinancialContext": {
