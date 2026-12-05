@@ -33,6 +33,11 @@ export const STATUS_NAMES: Readonly<Record<InstallmentStatus, string>> = {
   canceled: 'Cancelada',
 };
 
+/** Se a parcela está em aberto: prevista ou vencida, e não liquidada nem cancelada. */
+export function isOpenInstallment({ status }: { readonly status: InstallmentStatus }): boolean {
+  return status === 'expected' || status === 'overdue';
+}
+
 /** O estado da lista do mês, que fica no endereço: o filtro da lista da api. */
 export type EntryParams = EntryListQuery;
 

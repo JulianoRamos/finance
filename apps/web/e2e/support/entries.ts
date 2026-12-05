@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { createTestAccount, daysAgo } from './accounts';
 import { createTestIndividual, postAsUser, type TestEntity, uniqueName } from './entities';
-import { createTestUser, signIn } from './users';
+import { createTestUser, signIn, type TestUser } from './users';
 
 /** Uma data `AAAA-MM-DD` como a tela a mostra, `dd/mm/aaaa`. */
 export function shown(date: string): string {
@@ -17,18 +17,22 @@ export interface TestEntry {
   readonly category: TestEntity;
 }
 
-/** O que a despesa de teste pode mudar: o total, as parcelas, o dia da despesa e o primeiro vencimento. */
+/**
+ * O que a despesa de teste pode mudar: o total, as parcelas, o dia da despesa e o primeiro vencimento; e o
+ * preparo pela api, com o usuário e a despesa criados, antes de a tela abrir.
+ */
 export interface TestEntryOptions {
   readonly totalAmount?: string;
   readonly installmentCount?: number;
   readonly occurredOn?: string;
   readonly firstDueDate?: string;
+  readonly prepare?: (created: TestEntry & { readonly user: TestUser }) => Promise<void>;
 }
 
 /**
  * Entra com um usuário novo, com uma pessoa física dele como contexto financeiro, uma conta e uma categoria
  * de despesa nela, e uma despesa, por padrão de R$ 1.000,00 em 3 parcelas, de hoje e com a primeira vencendo
- * hoje, e abre o caminho dado da tela Lançamentos, ou o detalhe da despesa.
+ * hoje, faz o preparo dado, e abre o caminho dado da tela Lançamentos, ou o detalhe da despesa.
  */
 export async function openTestEntry(
   page: Page,
@@ -63,6 +67,7 @@ export async function openTestEntry(
     },
     'do lançamento de teste',
   )) as TestEntity & { description: string };
+  await options.prepare?.({ user, entry, account, category });
   await signIn(page.context(), user, baseURL);
   await page
     .context()

@@ -368,4 +368,81 @@ describe('Mudanças dos lançamentos', () => {
       expect([removed?.before, removed?.after]).toEqual([expect.objectContaining({ id: unpaid.id }), null]);
     },
   );
+
+  /** O pedido de cancelar de uma vez as parcelas em aberto do lançamento. */
+  function cancelOpen(token: string, entryId: string, version: number, requestId?: string) {
+    return authed(token, 'post', `/v1/entries/${entryId}/open-installments-cancellation`, requestId).send({ version });
+  }
+
+  /**
+   * Uma despesa de R$ 400,00 em 4 parcelas de R$ 100,00, com a parcela 1 paga e a 2 cancelada, na versão 2.
+   */
+  async function partlyPaidExpense(owner: Owner): Promise<{ entry: Entry; before: Installment[] }> {
+    const entry = await newExpense(owner, { totalAmount: '400.00', installmentCount: 4 });
+    const created = await installmentsOf(owner.token, entry.id);
+    await payInstallment(owner, numbered(created, 1).id);
+    await cancel(owner.token, numbered(created, 2).id, 1).expect(200);
+    return { entry, before: await installmentsOf(owner.token, entry.id) };
+  }
+
+  it(
+    'cancela de uma vez as parcelas em aberto, mantém as pagas e as canceladas, e recusa a versão antiga e o lançamento sem parcela em aberto',
+    { tags: ['@KAN-32-CA1'] },
+    async () => {
+      clock.set(new Date('2026-11-05T12:00:00Z'));
+      const owner = await newOwner();
+      const { token } = owner;
+      const { entry, before } = await partlyPaidExpense(owner);
+      expect(await entryOf(token, entry.id)).toMatchObject({ version: 2 });
+
+      const canceled = (await cancelOpen(token, entry.id, 2).expect(200)).body as Entry;
+      expect(canceled).toMatchObject({ id: entry.id, totalAmount: '400.00', installmentCount: 4, version: 3 });
+      const after = await installmentsOf(token, entry.id);
+      expect(numbered(after, 1)).toEqual(numbered(before, 1));
+      expect(after.map((installment) => [installment.number, installment.status])).toEqual([
+        [1, 'settled'],
+        [2, 'canceled'],
+        [3, 'canceled'],
+        [4, 'canceled'],
+      ]);
+
+      const again = await cancelOpen(token, entry.id, 3).expect(422);
+      expect(again.body).toMatchObject({ code: 'NO_OPEN_INSTALLMENTS' });
+      expect(await entryOf(token, entry.id)).toMatchObject({ version: 3 });
+
+      const other = await newExpense(owner, { totalAmount: '200.00', installmentCount: 2 });
+      await edit(owner, other.id, { totalAmount: '200.00', installmentCount: 2, version: 1 }).expect(200);
+      const stale = await cancelOpen(token, other.id, 1).expect(409);
+      expect(stale.body).toMatchObject({ code: 'VERSION_CONFLICT' });
+      expect((await installmentsOf(token, other.id)).map((installment) => installment.status)).toEqual([
+        'expected',
+        'expected',
+      ]);
+      expect(await entryOf(token, other.id)).toMatchObject({ version: 2 });
+    },
+  );
+
+  it('cada parcela cancelada de uma vez fica na auditoria do pedido', { tags: ['@KAN-32-CA2'] }, async () => {
+    clock.set(new Date('2026-11-05T12:00:00Z'));
+    const owner = await newOwner();
+    const { token, person } = owner;
+    const session = (await getCurrentSession(app, token).expect(200)).body as { user: { id: string } };
+    const { entry, before } = await partlyPaidExpense(owner);
+    const requestId = randomUUID();
+
+    await cancelOpen(token, entry.id, 2, requestId).expect(200);
+
+    const audit = await app.get(PrismaService).auditLog.findMany({ where: { requestId }, orderBy: { id: 'asc' } });
+    const by = { userId: session.user.id, entityId: person.id, requestId, action: 'update' };
+    expect(audit).toMatchObject([
+      ...[3, 4].map((number) => ({
+        ...by,
+        tableName: 'installment',
+        recordId: numbered(before, number).id,
+        before: { canceledAt: null },
+        after: { canceledAt: expect.any(String) as string },
+      })),
+      { ...by, tableName: 'entry', recordId: entry.id, before: { version: 2 }, after: { version: 3 } },
+    ]);
+  });
 });

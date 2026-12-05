@@ -14,17 +14,28 @@ export function uniqueName(prefix: string): string {
   return `${prefix} ${crypto.randomUUID().slice(0, 8)}`;
 }
 
+/**
+ * Chama a api com a sessão do usuário, no método e no caminho dados, e devolve o corpo, ou falha quando ela
+ * não responde o status esperado, por padrão 200, com o pedido descrito em `what`, ou o método e o caminho.
+ */
+export async function callAsUser(
+  user: TestUser,
+  method: 'GET' | 'POST',
+  path: string,
+  { body, status = 200, what = `${method} ${path}` }: { body?: object; status?: number; what?: string } = {},
+): Promise<unknown> {
+  const response = await fetch(`${requiredEnv('API_URL')}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.sessionToken}` },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+  if (response.status !== status) throw new Error(`${what} respondeu ${String(response.status)}.`);
+  return response.json();
+}
+
 /** Cria pela api, com a sessão do usuário, o registro do caminho dado, e o devolve. */
 export async function postAsUser(user: TestUser, path: string, body: object, what: string): Promise<TestEntity> {
-  const response = await fetch(`${requiredEnv('API_URL')}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.sessionToken}` },
-    body: JSON.stringify(body),
-  });
-  if (response.status !== 201) {
-    throw new Error(`O cadastro ${what} respondeu ${String(response.status)}.`);
-  }
-  return (await response.json()) as TestEntity;
+  return (await callAsUser(user, 'POST', path, { body, status: 201, what: `O cadastro ${what}` })) as TestEntity;
 }
 
 /**

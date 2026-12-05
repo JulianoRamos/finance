@@ -407,6 +407,39 @@ export class EntriesService {
   }
 
   /**
+   * Cancela de uma vez as parcelas em aberto do lançamento, com a versão lida, quando o usuário tem
+   * `operate` na entidade dona: cada uma como no cancelamento de uma parcela, com a auditoria dela. As
+   * pagas e as já canceladas ficam como estão, e o lançamento passa à versão seguinte uma vez só (LLD,
+   * seção 4.6).
+   */
+  cancelOpenInstallments(id: string, version: number): Promise<Entry> {
+    return this.transactions.run(async () => {
+      const entry = await this.lockEntry(id, 'operate');
+      if (entry.version !== version) throw versionConflict();
+      const installments = await this.lockInstallments(entry.id);
+      const open = installments.filter((installment) => !isKept(installment));
+      if (open.length === 0) {
+        throw refused(
+          'NO_OPEN_INSTALLMENTS',
+          'Este lançamento não tem parcela em aberto: todas estão pagas ou canceladas.',
+        );
+      }
+      const now = this.clock.now();
+      await this.audit.recordMany(
+        await this.updateInstallments(entry.entityId, open, (ids) =>
+          this.transactions.client.installment.updateManyAndReturn({
+            where: { id: { in: ids } },
+            data: { canceledAt: now, updatedAt: now },
+          }),
+        ),
+      );
+      await this.updateEntry(entry, {});
+      const owner = (await this.entities.summariesOf([entry.entityId])).get(entry.entityId);
+      return toEntry(await this.read(entry.id), owner?.name ?? '');
+    });
+  }
+
+  /**
    * A página das parcelas que vencem no mês, cada uma com o lançamento dela, das pessoas físicas dadas,
    * pelo vencimento, da mais recente para a mais antiga, com o filtro de tipo e a busca na descrição. As
    * empresas ficam de fora, porque os lançamentos delas entram com a clínica.
@@ -564,35 +597,47 @@ export class EntriesService {
       await client.installment.deleteMany({ where: { id: { in: extra.map((installment) => installment.id) } } });
     }
     if (refreshed.length > 0) {
-      // As em aberto que continuam vão numa instrução só, e não numa por parcela: são até 120.
-      await client.$executeRaw`
-        UPDATE installment i
-        SET amount = v.amount, due_date = v.due_date, account_id = ${target.accountId}::uuid, updated_at = ${now}
-        FROM unnest(
-          ${refreshed.map(({ before }) => before.id)}::uuid[],
-          ${refreshed.map(({ next }) => next.amount.toFixed(2))}::numeric[],
-          ${refreshed.map(({ next }) => formatCalendarDate(next.dueDate))}::date[]
-        ) AS v(id, amount, due_date)
-        WHERE i.id = v.id`;
-      const after = new Map(
-        (await client.installment.findMany({ where: { id: { in: refreshed.map(({ before }) => before.id) } } })).map(
-          (row) => [row.id, row],
-        ),
+      const updated = await this.updateInstallments(
+        entityId,
+        refreshed.map(({ before }) => before),
+        async (ids) => {
+          // Cada parcela tem o valor e o vencimento dela, que o updateMany não aceita.
+          await client.$executeRaw`
+            UPDATE installment i
+            SET amount = v.amount, due_date = v.due_date, account_id = ${target.accountId}::uuid, updated_at = ${now}
+            FROM unnest(
+              ${ids}::uuid[],
+              ${refreshed.map(({ next }) => next.amount.toFixed(2))}::numeric[],
+              ${refreshed.map(({ next }) => formatCalendarDate(next.dueDate))}::date[]
+            ) AS v(id, amount, due_date)
+            WHERE i.id = v.id`;
+          return client.installment.findMany({ where: { id: { in: ids } } });
+        },
       );
-      for (const { before } of refreshed) {
-        audits.push({
-          action: 'update',
-          tableName: 'installment',
-          recordId: before.id,
-          entityId,
-          before,
-          after: after.get(before.id) ?? null,
-        });
-      }
+      audits.push(...updated);
     }
     const missing = result.planned.filter((installment) => !reused.has(installment.number));
     audits.push(...(await this.createInstallments(entry, missing, target.accountId, now)));
     await this.audit.recordMany(audits);
+  }
+
+  /**
+   * Atualiza as parcelas dadas numa instrução só, e não numa por parcela (são até 120), com a escrita dada,
+   * que recebe os ids delas e devolve as linhas gravadas, e devolve a auditoria de cada uma, com o antes e
+   * o depois, na ordem das dadas.
+   */
+  private async updateInstallments(
+    entityId: string,
+    before: readonly InstallmentRecord[],
+    write: (ids: string[]) => Promise<InstallmentRecord[]>,
+  ): Promise<AuditEntry[]> {
+    const after = new Map((await write(before.map((row) => row.id))).map((row) => [row.id, row]));
+    return before.map((row) => {
+      const written = after.get(row.id);
+      // As parcelas estão travadas na transação: a escrita sempre devolve cada uma.
+      if (!written) throw new Error(`A parcela ${row.id} não voltou da atualização em lote.`);
+      return { action: 'update', tableName: 'installment', recordId: row.id, entityId, before: row, after: written };
+    });
   }
 
   /**
